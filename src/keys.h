@@ -25,6 +25,18 @@ struct KeyMaterial {
   ~KeyMaterial();
 };
 
+// The same for format 5.3.0. K is the 64 bytes of the key file or of the phrase run through Argon2, and
+// every key here is HMAC-SHA-512 under K of a label of its own and the salt, so no two of them, and no
+// two files, share one.
+struct KeyMaterial530 {
+  uint8_t aeskey[AES_LAYERS][16];  // one AES-128 key for a layer
+  uint8_t maskkey[64];             // keys the whitening and the tweak
+  uint8_t mackey[64];
+  uint8_t lenmask;                 // masks the length byte in the padding
+
+  ~KeyMaterial530();
+};
+
 void readkeyfile(const std::string &name, uint8_t key[NL][8]);
 
 // True if any of the eight keys is a weak DES key in the wide sense: one with at most four different
@@ -42,6 +54,7 @@ SecretBuf getphrase(bool confirm);
 bool kdf_ok(const KdfParams &k);
 
 KeyMaterial derive_keys(const KeyInput &in, const uint8_t *salt, const KdfParams &kdf);
+KeyMaterial530 derive_keys_530(const KeyInput &in, const uint8_t *salt, const KdfParams &kdf);
 
 // The value of a hexadecimal digit, with bit 8 set if c is none, computed without a branch or a table
 // index on c (key digits are secret). Public for test/ct_valgrind.cpp.

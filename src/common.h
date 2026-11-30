@@ -72,6 +72,7 @@ typedef std::vector<uint8_t, LockedAllocator<uint8_t>> SecretBuf;
 // header and the padding (1 to block_len bytes).
 enum Format { FORMAT_520, FORMAT_530 };
 enum { SALT_LEN = 16, TAG_LEN = 64, NL = 8, MAX_IV_LEN = 256 };
+enum { AES_LAYERS = 7 };  // format 5.3.0: the AES-128 layers of its core
 struct FormatInfo {
   const char *name;   // hashed into the keys and written in the e-mail tags
   const char *magic;  // the first four bytes of a container

@@ -483,10 +483,9 @@ void kdf_choice(const std::string &phrase)
   passed("argon2i and argon2id: a key file refuses them when encrypting and ignores them otherwise, a second KDF word is error 9");
 }
 
-// The two formats, as far as this program has them. Format 5.2.0 is written when `des` or SILLYDES_DES=1
-// asks for it, and decryption takes the format from the file. Format 5.3.0 has no cipher in this
-// program, so the word that asks for it ends in error 4; what does not need the cipher is in place and
-// is tested here: the words, what goes before what, and the combinations that are an error.
+// The two formats. Format 5.2.0 is written when `des` or SILLYDES_DES=1 asks for it, format 5.3.0 when
+// `aes` does, and decryption takes the format from the file. Tested here: the words, what goes before
+// what, the combinations that are an error, and that each format opens again.
 void formats()
 {
   const std::string hello = get(R("hello.sdes"));
@@ -580,22 +579,43 @@ void formats()
     need(r.out.find(word) != std::string::npos, std::string("the usage text does not have ") + word + ": " + r.out);
   passed("the usage text names the release, the words and the variables");
 
-  // What waits for the cipher of format 5.3.0. Without a word or a variable the program writes format
-  // 5.2.0, and `aes` is error 4 with a message that says why, nothing written; a variable that asks for
-  // DES does not change that, the word goes before it. SILLYDES_ALLOW_WEAK=1 is not the word allowweak:
-  // it is no error with aes, so the run ends where every run with aes ends.
+  // The word aes writes format 5.3.0, binary and e-mail, with a key file and with a phrase, and goes before
+  // a variable that asks for DES. The files open without a word, and with either word. Without a word or a
+  // variable the program writes format 5.2.0.
+  const std::string magic530 = B({ 'S', 'D', 5, 0x30 });
   sd_ok(act("e", T("f.in"), T("f.none"), R("sample.key")), "encryption without a format word");
   need(get(T("f.none")).compare(0, 4, magic520) == 0, "without a word the program did not write format 5.2.0");
-  const struct { const char *a; std::vector<std::string> env; } no_cipher[] = { { "e", {} }, { "em", {} }, { "e", { "SILLYDES_DES=1" } }, { "e", { "SILLYDES_ALLOW_WEAK=1" } } };
-  for (const auto &c : no_cipher) {
-    RunOptions o;
-    o.env = c.env;
-    r = sd(with(act(c.a, T("f.in"), T("f.x"), R("sample.key")), "aes"), o);
-    need(r.code == 4 && r.err.find("ERROR#4") != std::string::npos && r.err.find("5.3.0") != std::string::npos,
-         "aes gave exit code " + str(r.code) + ": " + r.err);
-    need(!file_exists(T("f.x")), "aes left an output file");
+  sd_ok(with(act("e", T("f.in"), T("f.aes"), R("sample.key")), "aes"), "encryption with the word aes");
+  need(get(T("f.aes")).compare(0, 4, magic530) == 0 && get(T("f.aes")).size() == 88 + 64 * (hello.size() / 64 + 1) + 64,
+       "the word aes did not write a container of format 5.3.0");
+  sd_ok(with(act("e", T("f.in"), T("f.aesenv"), R("sample.key")), "aes"), "encryption with the word aes and SILLYDES_DES=1", des_env);
+  need(get(T("f.aesenv")).compare(0, 4, magic530) == 0, "the word aes did not go before SILLYDES_DES=1");
+  sd_ok(with(act("em", T("f.in"), T("f.aes.txt"), R("sample.key")), "aes"), "e-mail encryption with the word aes");
+  const std::string text530 = get(T("f.aes.txt"));
+  need(text530.find("*BEGIN SillyDES 5.3.0 message") != std::string::npos && text530.find("*END SillyDES 5.3.0 message") != std::string::npos &&
+       text530.find("5.2.0") == std::string::npos, "the word aes did not write the tag lines of format 5.3.0");
+  sd_ok(with(with(act("e", T("f.in"), T("f.aesph"), "phrase"), "aes"), "argon2id"), "phrase encryption with the word aes", with_stdin(phrase + "\n"));
+  need(get(T("f.aesph")).compare(0, 4, magic530) == 0, "the word aes with a phrase did not write format 5.3.0");
+  const struct { const char *a, *file, *key, *word; } opens530[] = { { "d", "f.aes", "key", "" }, { "d", "f.aesenv", "key", "" }, { "dm", "f.aes.txt", "key", "" },
+                                                                     { "d", "f.aes", "key", "des" }, { "dm", "f.aes.txt", "key", "aes" }, { "d", "f.aesph", "phrase", "" } };
+  for (const auto &o : opens530) {
+    std::vector<std::string> args = act(o.a, T(o.file), T("f.out"), strcmp(o.key, "phrase") == 0 ? "phrase" : R("sample.key"));
+    if (*o.word) args.push_back(o.word);
+    RunOptions with_phrase = with_stdin(phrase + "\n");
+    with_phrase.env = des_env.env;
+    sd_ok(args, std::string("decryption of ") + o.file + " with the word '" + o.word + "'", with_phrase);
+    need(get(T("f.out")) == hello, std::string("decryption of ") + o.file + " with the word '" + o.word + "' gives something else");
   }
-  passed("format 5.3.0 has no cipher in this build: aes is error 4, and without a word format 5.2.0 is written");
+  // The magic and the tag lines of the other format on it: error 13, nothing written.
+  crossed = get(T("f.aes"));
+  crossed[3] = 0x20;
+  put(T("f.crossed"), crossed);
+  sd_rc(13, act("d", T("f.crossed"), T("f.x"), R("sample.key")), RunOptions(), "a 5.3.0 container under the 5.2.0 magic");
+  put(T("f.crossed.txt"), replace_all(text530, "SillyDES 5.3.0", "SillyDES 5.2.0"));
+  r = sd(act("dm", T("f.crossed.txt"), T("f.x"), R("sample.key")));
+  need(r.code == 13 && r.err.find("ERROR#13") != std::string::npos, "a 5.3.0 container between 5.2.0 tag lines gave exit code " + str(r.code) + ": " + r.err);
+  need(!file_exists(T("f.x")), "a refused file left an output file");
+  passed("aes writes format 5.3.0 with a key file and a phrase, binary and e-mail; it opens without a word; without a word format 5.2.0 is written");
 }
 
 void wrong_keys()

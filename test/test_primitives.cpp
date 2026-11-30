@@ -21,6 +21,7 @@
 #include "kdf.h"
 #include "keys.h"
 #include "platform.h"
+#include "sillyaes_cipher.h"
 #include "sillydes_cipher.h"
 #include "sha512.h"
 #include "test_os.h"
@@ -866,14 +867,136 @@ int main()
     }
   }
 
-  // Format 5.3.0 has no cipher in this program: sealing in it is error 4, before the data is touched.
+  // Format 5.3.0. The expected bytes come from another implementation of the format as it is written down:
+  // Python's hmac and hashlib for HMAC-SHA-512 and the AES of its cryptography library, with the key bytes
+  // 0 .. 63 and the salt a0 .. af.
   {
     KeyInput ki;
+    for (int i = 0; i < NL * 8; i++) ki.key[i / 8][i % 8] = (uint8_t)i;
+    uint8_t s[SALT_LEN];
+    for (int i = 0; i < SALT_LEN; i++) s[i] = (uint8_t)(0xa0 + i);
+    const KeyMaterial530 km = derive_keys_530(ki, s, KEYFILE_KDF);
+    check("5.3.0 AES keys", hex(&km.aeskey[0][0], sizeof km.aeskey),
+          "bdf5bb4f2b6a1dd103a89721f650b926e32713aeb9d507dd4ea211a3af36fe1455d05bf97469554fcdce73616e24ec92eff09c1c64eb65bd1ca2d4eabb78f421"
+          "fa43e81ef478c141bda4726191eeb647bee7482b536bdd1dcec0f29ef5ed749619a0e5178800c893187ce0865d597f1f");
+    check("5.3.0 mask key", hex(km.maskkey, 64),
+          "66728fb847503fc9c61ce5b2887f2e2445aa31484c8e4668b2492928401dab1eb7b22e8d285711b2886415cde192507f5be365f8090c817ebd25e1184817b355");
+    check("5.3.0 MAC key", hex(km.mackey, 64),
+          "89372d1d4b02f89fcbbea4503f0d65c6efe833d5f24b6fc9c1041eac3bac8c540c36ec85dde3f74d872837e2b03548ab2d1ad34040475920d4e102a2a4b5c622");
+    if (km.lenmask != 0xcb) { puts("FAIL: 5.3.0 mask of the length byte"); fails++; }
+
+    // One block through the core: pins the whitening, the AES layers and the quarter shuffle.
+    const SillyAesCipher c(km.aeskey, km.maskkey);
+    uint8_t x[64], t[64];
+    for (int i = 0; i < 64; i++) x[i] = (uint8_t)(255 - i);
+    c.encrypt_block(x);
+    check("5.3.0 encrypt_block known answer", hex(x, 64),
+          "885745e9c19cdecec9213f635d4f17c1fda99b784e354b4b515494cfd9235d0d286fabeea9e649824563373751438bc0cf36ac95172bbc987b309e26c6ad937b");
+    c.decrypt_block(x);
+    bool id = true;
+    for (int i = 0; i < 64; i++) id &= x[i] == (uint8_t)(255 - i);
+    if (!id) { puts("FAIL: 5.3.0 decrypt_block known answer"); fails++; }
+    c.tweak(0, t);
+    check("5.3.0 tweak of block 0", hex(t, 64),
+          "e03eec17d03fe44ac141bf117436423c0193d774910196378c21d0959623fd957994d673842f8663d4b82bf2c623147190399ba7aa612d2ee99294dd0f229d37");
+    c.tweak(258, t);
+    check("5.3.0 tweak of block 258", hex(t, 64),
+          "0857e302e41d794d88b9fd8a8f7c000669bee42eb942453d035b49e908eb9b2ab4f0a16a22d449643a41ff1d3bf6bd10d83289dd6347250261d9d39468ad328c");
+
+    // Three blocks in CBC with the tweak, and back.
+    Buf data(192), iv(64);
+    for (size_t i = 0; i < data.size(); i++) data[i] = (uint8_t)(7 * i + 3);
+    for (size_t i = 0; i < iv.size(); i++) iv[i] = (uint8_t)(0x40 + i);
+    Buf ct = data;
+    c.cbc_encrypt(ct.data(), ct.size(), iv.data());
+    check("5.3.0 CBC known answer", hex(ct.data(), ct.size()),
+          "e40441b0c7a6b0860f9e36c82a8c7fac202f8b484c325ac9099d97d03fd9425679a76cd2d80e4bb3ffb4df1085c90d64f8e35414f5770eecedba625554aa8d30"
+          "5c5ba8982aeba97ea49734632d4464b2d78d6d1915e91b5617b4d408a397fbeb6dab3f08f190f69331eafa2f4711d219a24e2dec8eb1e00876d856c63446623b"
+          "1a62ec89691f4de1473579c70fd53496114e2b6e31d4cc7fb480e1e8f9297832c3dda1c6929c4ece8d1777591795f9c51d58b1c846ff43410fb3507d1d36ee75");
+    c.cbc_decrypt(ct.data(), ct.size(), iv.data());
+    if (ct != data) { puts("FAIL: 5.3.0 CBC round trip"); fails++; }
+
+    // The quarter shuffle: piece p of word w goes to word w ^ p, and twice is nothing.
+    uint8_t q[64];
+    for (int i = 0; i < 64; i++) q[i] = (uint8_t)i;
+    quarter_shuffle(q);
+    check("quarter shuffle", hex(q, 64),
+          "000102031415161728292a2b3c3d3e3f101112130405060738393a3b2c2d2e2f202122233435363708090a0b1c1d1e1f303132332425262718191a1b0c0d0e0f");
+    quarter_shuffle(q);
+    for (int i = 0; i < 64; i++) id &= q[i] == i;
+    if (!id) { puts("FAIL: the quarter shuffle is not its own inverse"); fails++; }
+
+    // A phrase gives the 64 key bytes as Argon2 output, and from there the keys of a key file with those bytes.
+    KeyInput phrase, same;
+    phrase.usephrase = true;
+    const char phr[] = "a phrase of twenty+ characters";
+    phrase.phrase.assign(phr, phr + strlen(phr));
+    const KdfParams small = { 10, 3, 1, KDF_ARGON2I };
+    SecretBuf k = argon2(small.variant, (const uint8_t *)phr, strlen(phr), s, SALT_LEN, 1u << small.logm, small.t, small.p, 64, nullptr, 0, nullptr, 0, false);
+    memcpy(same.key, k.data(), 64);
+    const KeyMaterial530 from_phrase = derive_keys_530(phrase, s, small), from_bytes = derive_keys_530(same, s, small);
+    if (memcmp(from_phrase.aeskey, from_bytes.aeskey, sizeof from_bytes.aeskey) || memcmp(from_phrase.maskkey, from_bytes.maskkey, 64) ||
+        memcmp(from_phrase.mackey, from_bytes.mackey, 64) || from_phrase.lenmask != from_bytes.lenmask || !memcmp(from_phrase.mackey, km.mackey, 64))
+      { puts("FAIL: 5.3.0 keys of a phrase"); fails++; }
+  }
+
+  // pad64 fills up to the next block and always adds a byte; unpad64 takes it off again, whatever the two
+  // random bits above the length are.
+  for (size_t n : { 0, 1, 63, 64, 65, 200 }) {
+    Buf p(n), q;
+    randbytes(p.data(), n);
+    for (int mask : { 0x00, 0x5a, 0xff }) {
+      q = p;
+      pad64(q, (uint8_t)mask);
+      if (q.size() != (n / 64 + 1) * 64 || memcmp(q.data(), p.data(), n) != 0) { printf("FAIL: pad64 of %zu bytes\n", n); fails++; }
+      q[q.size() - 1] ^= 0xC0;
+      unpad64(q, (uint8_t)mask);
+      if (q != p) { printf("FAIL: pad64 round trip of %zu bytes\n", n); fails++; }
+    }
+  }
+
+  // Format 5.3.0 through the container, with a key file and with a phrase: the size and the magic, a fresh
+  // salt and IV for every container, and error 13 with nothing decrypted for a changed byte, for the tag
+  // lines of the other format and for the other key.
+  {
+    KeyInput ki, other;
     memcpy(ki.key, key, sizeof ki.key);
-    Buf msg(300);
+    memcpy(other.key, key, sizeof other.key);
+    other.key[NL - 1][7] ^= 1;
+    for (size_t n : { 0, 1, 63, 64, 300 }) {
+      Buf msg(n);
+      randbytes(msg.data(), n);
+      Buf f = msg, g = msg;
+      seal(f, ki, FORMAT_530, KEYFILE_KDF);
+      seal(g, ki, FORMAT_530, KEYFILE_KDF);
+      if (f.size() != 88 + 64 * (n / 64 + 1) + TAG_LEN || memcmp(f.data(), MAGIC_530, 4) != 0) { printf("FAIL: 5.3.0 container of %zu bytes\n", n); fails++; }
+      if (!memcmp(&f[8], &g[8], SALT_LEN) || !memcmp(&f[24], &g[24], 64) || !memcmp(&f[88], &g[88], 64)) { puts("FAIL: 5.3.0 salt, IV or first block repeat"); fails++; }
+      const Format tag520 = FORMAT_520, tag530 = FORMAT_530;
+      Buf t = f;
+      if (exit_code([&] { unseal(t, ki, &tag520); }) != 13 || t != f) { puts("FAIL: a 5.3.0 container under 5.2.0 tag lines is not error 13"); fails++; }
+      if (exit_code([&] { unseal(t, other); }) != 13 || t != f) { puts("FAIL: a 5.3.0 container opens with another key"); fails++; }
+      for (size_t at : { (size_t)4, (size_t)8, (size_t)24, (size_t)88, f.size() - TAG_LEN - 1, f.size() - 1 }) {
+        t = f;
+        t[at] ^= 0x01;
+        if (exit_code([&] { unseal(t, ki); }) != 13) { printf("FAIL: a 5.3.0 container with byte %zu changed is not error 13\n", at); fails++; }
+      }
+      unseal(f, ki, &tag530);
+      unseal(g, ki);
+      if (f != msg || g != msg) { printf("FAIL: 5.3.0 seal and unseal of %zu bytes\n", n); fails++; }
+    }
+    KeyInput phrase;
+    phrase.usephrase = true;
+    const char phr[] = "a phrase of twenty+ characters";
+    phrase.phrase.assign(phr, phr + strlen(phr));
+    Buf msg(100);
     randbytes(msg.data(), msg.size());
-    Buf f = msg;
-    if (exit_code([&] { seal(f, ki, FORMAT_530, KEYFILE_KDF); }) != 4 || f != msg) { puts("FAIL: seal in format 5.3.0 is not error 4 with the data untouched"); fails++; }
+    for (const KdfParams &small : { KdfParams{ 10, 1, 1, KDF_ARGON2ID }, KdfParams{ 10, 3, 1, KDF_ARGON2I } }) {
+      Buf f = msg;
+      seal(f, phrase, FORMAT_530, small);
+      if (f[4] != small.logm || f[5] != small.t || f[6] != small.p || f[7] != small.variant) { puts("FAIL: 5.3.0 KDF parameters not in header"); fails++; }
+      unseal(f, phrase);
+      if (f != msg) { puts("FAIL: 5.3.0 phrase seal and unseal"); fails++; }
+    }
   }
 
   // ct_equal: a difference at any place, in any bit, is seen; equal is equal; nothing is equal to nothing.
@@ -1305,6 +1428,7 @@ int main()
   if (fails) return 1;
   puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES, AES-128 and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; "
        "AES portable code and CPU instructions agree; core block known answer; "
+       "format 5.3.0: keys, core block, tweak, CBC and quarter shuffle known answers, padding, container; "
        "cipher round trips; whitening, salt, tweak and key-bit dependence; "
        "avalanche both ways; identical keys give distinct layers; fresh salt and IV per container; the two formats, their magics and their e-mail text; "
        "errors as exceptions; key file parser; secret buffers; "

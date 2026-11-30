@@ -86,6 +86,14 @@ KeyMaterial::~KeyMaterial()
   wipe(mackey, sizeof mackey);
 }
 
+KeyMaterial530::~KeyMaterial530()
+{
+  wipe(aeskey, sizeof aeskey);
+  wipe(maskkey, sizeof maskkey);
+  wipe(mackey, sizeof mackey);
+  lenmask = 0;
+}
+
 // The file is read through readfile, so no stdio buffer holds a copy of the key text, and the Buf
 // wipes it on every path out of here, errors included. Lines may end in LF, CR LF or CR.
 void readkeyfile(const std::string &name, uint8_t key[NL][8])
@@ -178,5 +186,54 @@ KeyMaterial derive_keys(const KeyInput &in, const uint8_t *salt, const KdfParams
     Hmac512(&km.key[0][0], NL * 8).mac((const uint8_t *)label, sizeof label - 1, km.mackey);
   }
   km.lenmask = length_mask(km.key);
+  return km;
+}
+
+namespace {
+
+// HMAC-SHA-512 under K of the label, the salt and, for the AES keys, the number of the layer.
+void labelled(const Hmac512 &prf, const char *label, size_t label_len, const uint8_t *salt, int layer, uint8_t out[64])
+{
+  uint8_t msg[32 + SALT_LEN + 1];
+  memcpy(msg, label, label_len);
+  memcpy(msg + label_len, salt, SALT_LEN);
+  size_t n = label_len + SALT_LEN;
+  if (layer >= 0) msg[n++] = (uint8_t)layer;
+  prf.mac(msg, n, out);
+}
+
+}  // namespace
+
+// Format 5.3.0. The labels differ in the word after the name of the format, so the keys are outputs of
+// one PRF under K at different inputs: the AES key of layer l is the first 16 bytes of
+// HMAC(K, "SillyDES 5.3.0 aes" | salt | l), the mask key HMAC(K, "SillyDES 5.3.0 mask" | salt), the MAC
+// key HMAC(K, "SillyDES 5.3.0 mac" | salt), and the mask of the length byte the first byte of
+// HMAC(K, "SillyDES 5.3.0 pad" | salt). A phrase gives K as 64 bytes of Argon2 output.
+KeyMaterial530 derive_keys_530(const KeyInput &in, const uint8_t *salt, const KdfParams &kdf)
+{
+  static const char aes[] = FORMAT_NAME_530 " aes", mask[] = FORMAT_NAME_530 " mask", mac[] = FORMAT_NAME_530 " mac", pad[] = FORMAT_NAME_530 " pad";
+  KeyMaterial530 km;
+  uint8_t K[NL * 8], out[64];
+  if (in.usephrase) {
+    SecretBuf dk = argon2(kdf.variant, in.phrase.data(), in.phrase.size(), salt, SALT_LEN, 1u << kdf.logm, kdf.t, kdf.p, sizeof K,
+                          nullptr, 0, nullptr, 0, in.require_lock);
+    memcpy(K, dk.data(), sizeof K);
+    wipe(dk.data(), dk.size());
+  } else {
+    memcpy(K, in.key, sizeof K);
+  }
+  {
+    const Hmac512 prf(K, sizeof K);
+    for (int l = 0; l < AES_LAYERS; l++) {
+      labelled(prf, aes, sizeof aes - 1, salt, l, out);
+      memcpy(km.aeskey[l], out, sizeof km.aeskey[l]);
+    }
+    labelled(prf, mask, sizeof mask - 1, salt, -1, km.maskkey);
+    labelled(prf, mac, sizeof mac - 1, salt, -1, km.mackey);
+    labelled(prf, pad, sizeof pad - 1, salt, -1, out);
+    km.lenmask = out[0];
+  }
+  wipe(K, sizeof K);
+  wipe(out, sizeof out);
   return km;
 }

@@ -78,6 +78,7 @@ set(SILLYDES_CORE_SOURCES
   src/keys.cpp
   ${SILLYDES_PLATFORM_SOURCE}
   src/sha512.cpp
+  src/sillyaes_cipher.cpp
   src/sillydes_cipher.cpp
   src/text.cpp)
 

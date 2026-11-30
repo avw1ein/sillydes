@@ -5,8 +5,9 @@
 
 #include <cstring>
 
-#include "sillydes_cipher.h"
 #include "sha512.h"
+#include "sillyaes_cipher.h"
+#include "sillydes_cipher.h"
 
 namespace {
 
@@ -45,6 +46,29 @@ struct Scheme520 {
     cipher.cbc_decrypt(p, n, iv);
   }
   void unpad(Buf &data) const { unpad256(data, km.lenmask); }
+};
+
+// Format 5.3.0: the keys of KeyMaterial530 and the AES core of sillyaes_cipher.h. The salt is in every
+// key, so the cipher does not take it.
+struct Scheme530 {
+  KeyMaterial530 km;
+
+  Scheme530(const KeyInput &keys, const uint8_t *salt, const KdfParams &kdf) : km(derive_keys_530(keys, salt, kdf)) {}
+
+  void check_keys(const KeyInput &) const {}  // AES-128 has no key that is refused
+  const uint8_t *mackey() const { return km.mackey; }
+  void encrypt(Buf &data, const uint8_t *, const uint8_t *iv) const
+  {
+    SillyAesCipher cipher(km.aeskey, km.maskkey);
+    pad64(data, km.lenmask);
+    cipher.cbc_encrypt(data.data(), data.size(), iv);
+  }
+  void decrypt(uint8_t *p, size_t n, const uint8_t *, const uint8_t *iv) const
+  {
+    SillyAesCipher cipher(km.aeskey, km.maskkey);
+    cipher.cbc_decrypt(p, n, iv);
+  }
+  void unpad(Buf &data) const { unpad64(data, km.lenmask); }
 };
 
 // Salt and IV are always drawn here; no caller can supply them. A fixed salt or IV would let two
@@ -100,17 +124,13 @@ void unseal_as(Buf &d, const KeyInput &keys, const FormatInfo &f)
 
 }  // namespace
 
-// The two functions below are where a format is tied to its scheme. Format 5.3.0 has none in this
-// program: its container is laid out (format_info), nothing can be put inside. Sealing in it stops
-// before anything is drawn or changed, and its magic is the magic of a file that cannot be opened.
+// The two functions below are where a format is tied to its scheme.
 void seal(Buf &data, const KeyInput &keys, Format format, const KdfParams &kdf)
 {
   switch (format) {
     case FORMAT_520: seal_as<Scheme520>(data, keys, format_info(format), kdf); return;
-    case FORMAT_530: break;
+    case FORMAT_530: seal_as<Scheme530>(data, keys, format_info(format), kdf); return;
   }
-  errarg = "aes (this build has no cipher for format 5.3.0)";
-  errorexit(4);
 }
 
 void unseal(Buf &d, const KeyInput &keys, const Format *tagged)
@@ -119,7 +139,6 @@ void unseal(Buf &d, const KeyInput &keys, const Format *tagged)
   if (d.size() < 4 || !format_of_magic(d.data(), &format) || (tagged && *tagged != format)) errorexit(13);
   switch (format) {
     case FORMAT_520: unseal_as<Scheme520>(d, keys, format_info(format)); return;
-    case FORMAT_530: break;
+    case FORMAT_530: unseal_as<Scheme530>(d, keys, format_info(format)); return;
   }
-  errorexit(13);
 }
