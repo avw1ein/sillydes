@@ -158,12 +158,14 @@ if(SILLYDES_ANALYSIS_TOOLS)
   add_executable(mix_model EXCLUDE_FROM_ALL tools/mix_model.cpp tools/mix_study.h)
   add_executable(mix_shared EXCLUDE_FROM_ALL tools/mix_shared.cpp tools/mix_study.h)
   add_executable(mix_integral EXCLUDE_FROM_ALL tools/mix_integral.cpp tools/mix_study.h)
+  add_executable(mix_linear EXCLUDE_FROM_ALL tools/mix_linear.cpp tools/mix_study.h)
   add_custom_target(check_design
     COMMAND mix_chain
     COMMAND mix_shared
     COMMAND mix_integral
+    COMMAND mix_linear
     COMMAND mix_model
-    DEPENDS mix_chain mix_shared mix_integral mix_model
+    DEPENDS mix_chain mix_shared mix_integral mix_linear mix_model
     COMMENT "Design study for format 5.3.0: the mixings between the AES layers"
     VERBATIM)
 endif()
