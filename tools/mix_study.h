@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// Shared by the tools of the design study for format 5.3.0 (mix_chain.cpp, mix_model.cpp): the three
-// keyless mixings that the study compares, and the exact chain of patterns for two texts.
+// Shared by the tools of the design study for format 5.3.0 (mix_chain.cpp, mix_model.cpp and the other
+// mix_*.cpp): the three keyless mixings that the study compares, the exact chain of patterns for two
+// texts, and a scaled model of the core built from random permutations.
 //
 // The block is four words. A word passes one layer cipher call per layer, x -> AES_k(x ^ W), which the
 // study models as a secret random permutation of the word. Between the layers stands a mixing that is
@@ -35,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <random>
 #include <vector>
 
 namespace mix {
@@ -304,6 +306,199 @@ struct Chain {
 
 inline double log2_ratio(const Big &a, const Big &b) { return a.log2() - b.log2(); }
 inline double probability(const Dist &d, int A) { return d.num[A].zero() ? 0.0 : std::exp2(log2_ratio(d.num[A], d.den)); }
+
+// ---- Linear relations between the four word differences of two texts ----
+//
+// A relation is a set c of words, written as a vector of GF(2)^4: the differences of the words of c XOR
+// to zero. A single word is the relation "this word is equal in both texts"; two words, "these two words
+// have the same difference". The relations of one pair of texts form a subspace of GF(2)^4, one of 67.
+// With independent word permutations only the single words carry information; when the words of a layer
+// share one permutation the other relations do as well, so the counts are kept for all 67 spaces.
+
+struct Spaces {
+  int count;
+  uint16_t members[67];          // bit c is set when the vector c belongs to the space
+  int dim[67];
+  std::vector<int> index;        // from the members to the number of the space
+
+  Spaces() : count(0), index(65536, -1)
+  {
+    for (int a = 0; a < 16; a++)
+      for (int b = a; b < 16; b++)
+        for (int c = b; c < 16; c++)
+          for (int d = c; d < 16; d++) {
+            uint16_t m = 1;
+            for (int x = 0; x < 16; x++) {
+              const int v = ((x & 1) ? a : 0) ^ ((x & 2) ? b : 0) ^ ((x & 4) ? c : 0) ^ ((x & 8) ? d : 0);
+              m = (uint16_t)(m | 1u << v);
+            }
+            if (index[m] >= 0) continue;
+            int n = 0, size = 0;
+            for (int x = 0; x < 16; x++) size += m >> x & 1;
+            while ((1 << n) < size) n++;
+            index[m] = count;
+            members[count] = m;
+            dim[count++] = n;
+          }
+  }
+  // The words that differ: those whose single-word relation is not in the space.
+  int differing(int space) const
+  {
+    int A = 0;
+    for (int w = 0; w < 4; w++)
+      if (!(members[space] >> (1 << w) & 1)) A |= 1 << w;
+    return A;
+  }
+  // The space of a difference that is uniform over the values that are not zero exactly in the words of A,
+  // or of a difference that is uniform over all values but zero (A = 15): the share with exactly this space.
+  // It is the number of one-to-one linear maps from the quotient into the word, over (N - 1)^|A|.
+  void share_given_words(int space, int word_bits, Big &num, Big &den) const
+  {
+    const int A = differing(space);
+    num = Big(1);
+    for (int i = 0; i < 4 - dim[space]; i++) num = num * (Big::pow2(word_bits) - Big::pow2(i));
+    den = (Big::pow2(word_bits) - Big(1)).pow(popcount4(A));
+  }
+};
+
+// The pairs among `texts` ciphertexts (four words each) by the space of their relations: tally[space]
+// grows by the number of pairs. Pairs are found through equal values of the XOR of the words of a relation.
+inline void tally_pairs(const Spaces &sp, const uint16_t *ct, uint32_t texts, int word_bits, std::vector<double> &tally)
+{
+  const uint32_t N = 1u << word_bits;
+  std::vector<uint32_t> order(texts), start((size_t)N + 1), key(texts);
+  double found = 0;
+  for (int c = 1; c < 16; c++) {
+    std::fill(start.begin(), start.end(), 0u);
+    for (uint32_t i = 0; i < texts; i++) {
+      uint32_t v = 0;
+      for (int w = 0; w < 4; w++)
+        if (c >> w & 1) v ^= ct[(size_t)i * 4 + w];
+      key[i] = v;
+      start[(size_t)v + 1]++;
+    }
+    for (uint32_t v = 0; v < N; v++) start[v + 1] += start[v];
+    for (uint32_t i = 0; i < texts; i++) order[start[key[i]]++] = i;   // start[v] is now the end of bucket v
+    for (uint32_t v = 0, from = 0; v < N; from = start[v++])
+      for (uint32_t x = from; x < start[v]; x++)
+        for (uint32_t y = x + 1; y < start[v]; y++) {
+          const uint16_t *a = &ct[(size_t)order[x] * 4], *b = &ct[(size_t)order[y] * 4];
+          const uint16_t d[4] = { (uint16_t)(a[0] ^ b[0]), (uint16_t)(a[1] ^ b[1]), (uint16_t)(a[2] ^ b[2]), (uint16_t)(a[3] ^ b[3]) };
+          uint16_t m = 1;
+          int lowest = 0;
+          for (int r = 15; r >= 1; r--) {
+            const uint16_t x4 = (uint16_t)(((r & 1) ? d[0] : 0) ^ ((r & 2) ? d[1] : 0) ^ ((r & 4) ? d[2] : 0) ^ ((r & 8) ? d[3] : 0));
+            if (x4 == 0) { m = (uint16_t)(m | 1u << r); lowest = r; }
+          }
+          if (lowest == c) { tally[(size_t)sp.index[m]]++; found++; }   // a pair counts once, under its lowest relation
+        }
+  }
+  tally[(size_t)sp.index[1]] += (double)texts * (texts - 1) / 2 - found;
+}
+
+// ---- The scaled model: the core with words of 4 to 16 bits and random permutations ----
+//
+// Two ways to fill the layers:
+//   - independent: a random permutation of its own for every layer and word. This is the model of the chain.
+//   - shared: one random permutation for a layer and a random whitening word for every layer and word,
+//     x -> E(x ^ W[w]). This is what the cipher does: one AES key serves the four words of a layer.
+// The random numbers are raw mt19937_64 output and the shuffle is written out, so every platform
+// computes the same figures.
+
+struct Core {
+  Kind kind;
+  int bits, layers;
+  bool shared;
+  uint32_t N;
+  std::vector<uint16_t> perm;    // [layer][word][N]; in shared mode the four words of a layer hold x -> E(x ^ W[w])
+  std::vector<uint16_t> inverse; // filled by make_inverse()
+
+  Core(Kind k, int word_bits, int nlayers, bool one_permutation_for_a_layer)
+    : kind(k), bits(word_bits), layers(nlayers), shared(one_permutation_for_a_layer), N(1u << word_bits),
+      perm((size_t)nlayers * 4 * ((size_t)1 << word_bits)) {}
+
+  uint16_t *table(int layer, int word) { return &perm[((size_t)layer * 4 + (size_t)word) * N]; }
+  const uint16_t *table(int layer, int word) const { return &perm[((size_t)layer * 4 + (size_t)word) * N]; }
+  const uint16_t *inverse_table(int layer, int word) const { return &inverse[((size_t)layer * 4 + (size_t)word) * N]; }
+
+  static void random_permutation(std::mt19937_64 &rng, uint16_t *p, uint32_t n)
+  {
+    for (uint32_t i = 0; i < n; i++) p[i] = (uint16_t)i;
+    for (uint32_t i = n - 1; i > 0; i--) std::swap(p[i], p[(size_t)(rng() % (uint64_t)(i + 1))]);
+  }
+
+  void new_key(std::mt19937_64 &rng)
+  {
+    std::vector<uint16_t> e(N);
+    for (int l = 0; l < layers; l++) {
+      if (shared) random_permutation(rng, e.data(), N);
+      for (int w = 0; w < 4; w++) {
+        if (!shared) { random_permutation(rng, table(l, w), N); continue; }
+        const uint32_t white = (uint32_t)(rng() % N);
+        uint16_t *t = table(l, w);
+        for (uint32_t x = 0; x < N; x++) t[x] = e[x ^ white];
+      }
+    }
+  }
+
+  void make_inverse()
+  {
+    inverse.resize(perm.size());
+    for (int l = 0; l < layers; l++)
+      for (int w = 0; w < 4; w++) {
+        const uint16_t *t = table(l, w);
+        uint16_t *i = &inverse[((size_t)l * 4 + (size_t)w) * N];
+        for (uint32_t x = 0; x < N; x++) i[t[x]] = (uint16_t)x;
+      }
+  }
+
+  // The mixing that follows the given layer, on four words. Piece p of a word is its bits p * bits / P and up.
+  void mixing(uint16_t *s, int layer) const
+  {
+    if (kind == SWAP) {
+      const int half = bits / 2, stride = stride_after(layer);
+      const uint32_t lo = (1u << half) - 1;
+      for (int w = 0; w < 4; w++) {
+        if (w & stride) continue;
+        const uint32_t a = s[w], b = s[w ^ stride];
+        s[w] = (uint16_t)((a & lo) | (b & lo) << half);
+        s[w ^ stride] = (uint16_t)(a >> half | (b & ~lo));
+      }
+    } else if (kind == QUARTER) {
+      const int q = bits / 4;
+      const uint32_t m = (1u << q) - 1;
+      uint16_t n[4];
+      for (int v = 0; v < 4; v++) {
+        uint32_t x = 0;
+        for (int p = 0; p < 4; p++) x |= s[v ^ p] & (m << (p * q));
+        n[v] = (uint16_t)x;
+      }
+      for (int v = 0; v < 4; v++) s[v] = n[v];
+    } else {
+      const uint16_t t = (uint16_t)(s[0] ^ s[1] ^ s[2] ^ s[3]);
+      for (int w = 0; w < 4; w++) s[w] ^= t;
+    }
+  }
+
+  // The core on four words: the word permutations of every layer and the mixing between the layers.
+  // after: when not null, the 4 words at the output of every layer.
+  void encrypt(uint16_t *s, uint16_t *after = 0) const
+  {
+    for (int l = 0; l < layers; l++) {
+      for (int w = 0; w < 4; w++) s[w] = table(l, w)[s[w]];
+      if (after)
+        for (int w = 0; w < 4; w++) after[4 * l + w] = s[w];
+      if (l + 1 < layers) mixing(s, l);
+    }
+  }
+  void decrypt(uint16_t *s) const
+  {
+    for (int l = layers - 1; l >= 0; l--) {
+      if (l + 1 < layers) mixing(s, l);
+      for (int w = 0; w < 4; w++) s[w] = inverse_table(l, w)[s[w]];
+    }
+  }
+};
 
 }  // namespace mix
 

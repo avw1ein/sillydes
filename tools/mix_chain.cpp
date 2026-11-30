@@ -19,7 +19,8 @@
 //     the chain gives the probability p of every set of ciphertext words that differ; a random
 //     permutation gives q. A count over T pairs differs from its expectation by one standard deviation
 //     when T times the sum of (p - q)^2 / max(p, q) over the 15 sets is 1; the texts needed for that
-//     many pairs are the figure given. A decision with few errors takes about four times the pairs.
+//     many pairs are the figure given. mix_model.cpp counts how many times these pairs a decision on
+//     one instance takes.
 //     Encryption and decryption are computed separately. A swap in front of the first layer, as format
 //     5.2.0 has, is a public one-to-one map of the plaintext: the attacker builds his structures behind
 //     it, and no figure of this part changes.
