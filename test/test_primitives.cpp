@@ -948,7 +948,7 @@ int main()
     for (int mask : { 0x00, 0x5a, 0xff }) {
       q = p;
       pad64(q, (uint8_t)mask);
-      if (q.size() != (n / 64 + 1) * 64 || memcmp(q.data(), p.data(), n) != 0) { printf("FAIL: pad64 of %zu bytes\n", n); fails++; }
+      if (q.size() != (n / 64 + 1) * 64 || (n && memcmp(q.data(), p.data(), n) != 0)) { printf("FAIL: pad64 of %zu bytes\n", n); fails++; }
       q[q.size() - 1] ^= 0xC0;
       unpad64(q, (uint8_t)mask);
       if (q != p) { printf("FAIL: pad64 round trip of %zu bytes\n", n); fails++; }
