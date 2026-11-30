@@ -3,9 +3,33 @@
 
 #include "common.h"
 
+#include <cstring>
+#include <initializer_list>
+
 #include "platform.h"
 
 std::string errarg;
+
+namespace {
+
+const FormatInfo FORMATS[] = {
+  { FORMAT_NAME_520, MAGIC_520, 256, 256, 4 + 4 + SALT_LEN + 256 },
+  { FORMAT_NAME_530, MAGIC_530, 64, 64, 4 + 4 + SALT_LEN + 64 },
+};
+
+}  // namespace
+
+const FormatInfo &format_info(Format format)
+{
+  return FORMATS[format];
+}
+
+bool format_of_magic(const uint8_t *p, Format *format)
+{
+  for (Format f : { FORMAT_520, FORMAT_530 })
+    if (memcmp(p, FORMATS[f].magic, 4) == 0) { *format = f; return true; }
+  return false;
+}
 
 void report_error(int numer)
 {
@@ -24,7 +48,7 @@ void report_error(int numer)
     case 10: m = "ERROR#10: Argument missing: " + a + "\nType sillydes for help.\n"; break;
     case 11: m = "ERROR#11: Can't find end of code in: " + a + "\n"; break;
     case 12: m = "ERROR#12: CRC error in: " + a + "\n"; break;
-    case 13: m = "ERROR#13: Authentication failed (wrong key, or data damaged or not in the " FORMAT_NAME " format).\n"; break;
+    case 13: m = "ERROR#13: Authentication failed (wrong key, or data damaged or not in the " FORMAT_NAME_520 " or " FORMAT_NAME_530 " format).\n"; break;
     case 14: m = "ERROR#14: System random generator failed.\n"; break;
     case 15: m = "ERROR#15: Can't lock the 2 GiB in RAM (requirelock or SILLYDES_REQUIRE_LOCK=1 is set).\n"; break;
     case 16: m = "ERROR#16: One of the eight DES keys is weak: change it in the keyfile; with a phrase, run again (every run has a new salt).\n          allowweak or SILLYDES_ALLOW_WEAK=1 accepts weak keys, for research only.\n"; break;

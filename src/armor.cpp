@@ -7,21 +7,23 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 #include "crc32.h"
 #include "text.h"
 
 namespace {
 
-const char *BEGIN_TAG = "*BEGIN " FORMAT_NAME " message, valid char:";
-const char *END_TAG = "*END " FORMAT_NAME " message, CRC:";
+// The two lines around the body; they name the format.
+std::string begin_tag(Format f) { return std::string("*BEGIN ") + format_info(f).name + " message, valid char:"; }
+std::string end_tag(Format f) { return std::string("*END ") + format_info(f).name + " message, CRC:"; }
 const char *LINE_ENDS = "\r\n";  // either one ends a line, so LF, CR LF and CR text all work
 
 // The position of the line that starts with tag, searching line by line from pos; npos if none.
-size_t find_tag(const std::string &text, size_t pos, const char *tag)
+size_t find_tag(const std::string &text, size_t pos, const std::string &tag)
 {
   while (pos < text.size()) {
-    if (!text.compare(pos, strlen(tag), tag)) return pos;
+    if (!text.compare(pos, tag.size(), tag)) return pos;
     size_t nl = text.find_first_of(LINE_ENDS, pos);
     if (nl == std::string::npos) break;
     pos = nl + 1;
@@ -31,7 +33,7 @@ size_t find_tag(const std::string &text, size_t pos, const char *tag)
 
 }  // namespace
 
-Buf high2low(const Buf &in)
+Buf high2low(const Buf &in, Format format)
 {
   char tabel[64];
   for (int i = 0; i < 12; i++) tabel[i] = (char)('0' + i);
@@ -47,7 +49,7 @@ Buf high2low(const Buf &in)
   char hdr[128];
   // The count of characters is a 64-bit number on every OS (unsigned long is 32 bits on Windows).
   const uint64_t fl = checked_add(checked_mul(data.size(), 4), 2) / 3;
-  snprintf(hdr, sizeof hdr, "\n%s %" PRIu64 "\n\n", BEGIN_TAG, fl);
+  snprintf(hdr, sizeof hdr, "\n%s %" PRIu64 "\n\n", begin_tag(format).c_str(), fl);
   o += hdr;
 
   int wvdd = 0, posi = 0;
@@ -64,12 +66,12 @@ Buf high2low(const Buf &in)
   if (wvdd == 1) o += tabel[(chb << 4) & 0xFF];
   else if (wvdd == 2) o += tabel[(chc << 2) & 0xFF];
 
-  snprintf(hdr, sizeof hdr, "\n\n%s %d\n\n", END_TAG, (int32_t)crc.value());
+  snprintf(hdr, sizeof hdr, "\n\n%s %d\n\n", end_tag(format).c_str(), (int32_t)crc.value());
   o += hdr;
   return Buf(o.begin(), o.end());
 }
 
-Buf low2high(const Buf &in, const std::string &name)
+Buf low2high(const Buf &in, const std::string &name, Format *format)
 {
   uint8_t tabel[256];
   memset(tabel, 255, sizeof tabel);
@@ -81,10 +83,15 @@ Buf low2high(const Buf &in, const std::string &name)
   text.resize(decode_text((uint8_t *)&text[0], text.size()));
   errarg = name;
 
-  size_t pos = find_tag(text, 0, BEGIN_TAG);
+  // The first BEGIN line of either format says which format the text is; its END line must name the same.
+  size_t pos = std::string::npos;
+  for (Format f : { FORMAT_520, FORMAT_530 }) {
+    const size_t at = find_tag(text, 0, begin_tag(f));
+    if (at < pos) { pos = at; *format = f; }
+  }
   if (pos == std::string::npos) errorexit(8);
   // A count that does not fit (strtoull gives the largest value) is read to the end of the text and then ends in error 11.
-  const uint64_t valchr = strtoull(text.c_str() + pos + strlen(BEGIN_TAG), nullptr, 10);
+  const uint64_t valchr = strtoull(text.c_str() + pos + begin_tag(*format).size(), nullptr, 10);
   size_t nl = text.find_first_of(LINE_ENDS, pos);
   pos = (nl == std::string::npos) ? text.size() : nl + 1;
 
@@ -106,10 +113,10 @@ Buf low2high(const Buf &in, const std::string &name)
     }
   }
 
-  pos = find_tag(text, pos, END_TAG);
+  pos = find_tag(text, pos, end_tag(*format));
   if (pos == std::string::npos) errorexit(11);
   // The number is the signed value that high2low wrote, so anything out of range is damage (long is 32 bits on Windows).
-  if (strtoll(text.c_str() + pos + strlen(END_TAG), nullptr, 10) != (long long)(int32_t)crc.value()) errorexit(12);
+  if (strtoll(text.c_str() + pos + end_tag(*format).size(), nullptr, 10) != (long long)(int32_t)crc.value()) errorexit(12);
   if (!out.empty()) out.pop_back();  // EOF marker added by high2low
   return out;
 }

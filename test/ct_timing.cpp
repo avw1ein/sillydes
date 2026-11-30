@@ -202,7 +202,7 @@ int main(int argc, char **argv)
     for (int n = 0; n < NL; n++) random_bytes(in.key[n], 8);
     Buf sealed(300);
     random_bytes(sealed.data(), sealed.size());
-    seal(sealed, in, DEFAULT_KDF);
+    seal(sealed, in, FORMAT_520, KEYFILE_KDF);
     Buf d;
     d.reserve(sealed.size());
     intptr_t saved = silence_stderr();  // errorexit reports to stderr

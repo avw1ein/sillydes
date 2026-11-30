@@ -184,13 +184,13 @@ int main(int argc, char **argv)
     KeyInput in;
     in.usephrase = false;
     for (int n = 0; n < NL; n++) fill(in.key[n], 8, (uint8_t)(11 * n + 1));
-    uint8_t salt[SALT_LEN], iv[IV_LEN];
+    uint8_t salt[SALT_LEN], iv[256];
     fill(salt, sizeof salt, 21);
     fill(iv, sizeof iv, 22);
     uint8_t keycopy[NL][8];
     memcpy(keycopy, in.key, sizeof keycopy);
     secret(in.key, sizeof in.key);
-    KeyMaterial km = derive_keys(in, salt, DEFAULT_KDF);
+    KeyMaterial km = derive_keys(in, salt, KEYFILE_KDF);
 
     SillyDesCipher c(km.key, salt);
     Buf plain(700);
@@ -233,10 +233,10 @@ int main(int argc, char **argv)
     Buf d(1000);
     fill(d.data(), d.size(), 44);
     secret(d.data(), d.size());
-    seal(d, in, DEFAULT_KDF);
+    seal(d, in, FORMAT_520, KEYFILE_KDF);
     declassify(d.data(), d.size());
     declassify(in.key, sizeof in.key);
-    expect(d.size() == HDR_LEN + 1024 + TAG_LEN, "sealed size");
+    expect(d.size() == format_info(FORMAT_520).hdr_len + 1024 + TAG_LEN, "sealed size");
   }
 
   // Argon2i in phrase mode (a small table, so that Valgrind stays quick): with a secret phrase no branch and no
