@@ -156,10 +156,12 @@ if(SILLYDES_ANALYSIS_TOOLS)
   # layers. The words are random permutations; no AES is needed. Not part of check_analysis.
   add_executable(mix_chain EXCLUDE_FROM_ALL tools/mix_chain.cpp tools/mix_study.h)
   add_executable(mix_model EXCLUDE_FROM_ALL tools/mix_model.cpp tools/mix_study.h)
+  add_executable(mix_shared EXCLUDE_FROM_ALL tools/mix_shared.cpp tools/mix_study.h)
   add_custom_target(check_design
     COMMAND mix_chain
+    COMMAND mix_shared
     COMMAND mix_model
-    DEPENDS mix_chain mix_model
+    DEPENDS mix_chain mix_shared mix_model
     COMMENT "Design study for format 5.3.0: the mixings between the AES layers"
     VERBATIM)
 endif()
