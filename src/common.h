@@ -84,7 +84,7 @@ const FormatInfo &format_info(Format format);
 // The format whose magic the four bytes at p are; false if they are the magic of none.
 bool format_of_magic(const uint8_t *p, Format *format);
 // The format that encryption writes when neither `aes` nor `des` (nor SILLYDES_DES=1) asks for one.
-static const Format DEFAULT_FORMAT = FORMAT_520;
+static const Format DEFAULT_FORMAT = FORMAT_530;
 
 enum { KDF_ARGON2ID = 0, KDF_ARGON2I = 1 };  // the variant byte of the header
 struct KdfParams { uint32_t logm, t, p, variant; };
