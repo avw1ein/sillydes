@@ -186,6 +186,16 @@ jobs:
           ldd build/ci/sillydes || true
           file build/ci/sillydes | grep -q static
 
+  # Without the code for the AES instructions of the CPU (SILLYDES_HW_AES=OFF): every runner has those
+  # instructions, so this build is where the portable bitsliced AES runs the whole suite.
+  portable-aes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cmake --preset ci -DSILLYDES_HW_AES=OFF
+      - run: cmake --build --preset ci
+      - run: ctest --preset ci
+
   # The native arm64 runner: the whole suite, with PAC and BTI in the binary and DIT switched on where
   # the CPU has it (STRUCTURE.md section 12).
   linux-arm64:

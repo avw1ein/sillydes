@@ -203,6 +203,14 @@ std::vector<std::string> act(const char *a, const std::string &in, const std::st
   return v;
 }
 
+// The same command with one more word. The tests of what format 5.2.0 looks like ask for it with
+// `des`, and a phrase test that is not about the KDF asks for Argon2id, one pass instead of the six of Argon2i.
+std::vector<std::string> with(std::vector<std::string> args, const std::string &word)
+{
+  args.push_back(word);
+  return args;
+}
+
 std::mt19937 rng(20260521);
 std::string random_bytes(size_t n)
 {
@@ -220,7 +228,7 @@ size_t differing_bytes(const std::string &a, const std::string &b)
 
 // ---- the tests
 
-const size_t HDR = 280;  // header: magic, parameters, salt, IV
+const size_t HDR = 280;  // header of format 5.2.0: magic, parameters, salt, IV
 
 std::string hello_txt;  // what hello.sdes holds
 
@@ -265,14 +273,14 @@ void round_trips()
   passed("round trips (binary and e-mail style)");
 
   put(T("in.bin"), random_bytes(1));
-  sd_ok(act("e", T("in.bin"), T("e.bin"), R("sample.key")), "encryption of one byte");
+  sd_ok(with(act("e", T("in.bin"), T("e.bin"), R("sample.key")), "des"), "encryption of one byte");
   need(get(T("e.bin")).size() == HDR + 256 + 64, "unexpected container size");
-  passed("container is header + one block + 64-byte tag");
+  passed("a container of format 5.2.0 is header + one block + 64-byte tag");
 }
 
 void phrases(const std::string &phrase)
 {
-  sd_ok(act("em", R("hello.sdes"), T("p.txt"), "phrase"), "phrase encryption", with_stdin(phrase + "\n"));
+  sd_ok(with(with(act("em", R("hello.sdes"), T("p.txt"), "phrase"), "des"), "argon2id"), "phrase encryption", with_stdin(phrase + "\n"));
   sd_ok(act("dm", T("p.txt"), T("p.out"), "phrase"), "phrase decryption", with_stdin(phrase + "\n"));
   need(get(T("p.out")) == get(R("hello.sdes")), "phrase round trip mismatch");
   passed("phrase round trip");
@@ -297,7 +305,7 @@ void phrases(const std::string &phrase)
     const std::string tag = by_option ? "strict_o" : "strict";
     const std::string what = by_option ? "requirelock" : "SILLYDES_REQUIRE_LOCK";
     RunOptions o = with_stdin(phrase + "\n");
-    std::vector<std::string> args = act("e", R("hello.sdes"), T(tag), "phrase");
+    std::vector<std::string> args = with(act("e", R("hello.sdes"), T(tag), "phrase"), "argon2id");
     if (by_option) args.push_back("requirelock");
     else o.env.push_back("SILLYDES_REQUIRE_LOCK=1");
     RunResult r = sd(args, o);
@@ -319,18 +327,20 @@ void phrases(const std::string &phrase)
     sd_rc(9, twice, with_stdin(phrase + "\n"), "second requirelock");
     twice.push_back("requirelock");
     twice.push_back("requirelock");
+    sd_rc(9, twice, with_stdin(phrase + "\n"), "eight arguments, requirelock among them four times");
+    twice.push_back("requirelock");
     sd_rc(3, twice, with_stdin(phrase + "\n"), "nine arguments");
     std::vector<std::string> dup = act("e", R("hello.sdes"), T("strict2"), "phrase");
     dup[2] = "requirelock";  // in the place of out=
     dup.push_back("requirelock");
     sd_rc(9, dup, with_stdin(phrase + "\n"), "requirelock in the place of out= and again at the end");
     need(!file_exists(T("strict2")), "a refused command line left an output file");
-    passed("requirelock: a second requirelock is error 9, a ninth argument is error 3");
+    passed("requirelock: a second requirelock is error 9, also as the eighth argument; a ninth argument is error 3");
   }
 }
 
-// Weak DES keys: a key file with one is refused when encrypting (error 16, nothing written) unless the word
-// allowweak or SILLYDES_ALLOW_WEAK=1 allows it, and files made with one always open.
+// Weak DES keys, in the format that has DES: a key file with one is refused when encrypting (error 16,
+// nothing written) unless the word allowweak or SILLYDES_ALLOW_WEAK=1 allows it, and files made with one always open.
 void weak_keys()
 {
   const std::string hello = get(R("hello.sdes"));
@@ -348,26 +358,26 @@ void weak_keys()
   for (size_t i = 0; i < sizeof weak / sizeof *weak; i++) {
     const std::string name = "w" + str((int)i) + ".key", out = "w" + str((int)i) + ".out";
     keyfile(name, i % 2 ? 7 : 0, weak[i]);
-    RunResult r = sd(act("e", T("w.in"), T(out), T(name)));
+    RunResult r = sd(with(act("e", T("w.in"), T(out), T(name)), "des"));
     need(r.code == 16 && r.err.find("ERROR#16") != std::string::npos, std::string("weak key ") + weak[i] + " gave exit code " + str(r.code) + ": " + r.err);
     need(r.err.find(weak[i]) == std::string::npos, "error 16 names the key");
     need(!file_exists(T(out)), "error 16 left an output file");
   }
   keyfile("w8.key", 4, "01FE01FE01FE01FE");
-  sd_rc(16, act("em", T("w.in"), T("w8.out"), T("w8.key")), RunOptions(), "weak key with e-mail output");
+  sd_rc(16, with(act("em", T("w.in"), T("w8.out"), T("w8.key")), "des"), RunOptions(), "weak key with e-mail output");
   need(!file_exists(T("w8.out")), "error 16 left an output file");
   passed("weak, semi-weak, possibly weak and other four-round-key keys are refused when encrypting (error 16)");
 
   // Allowed by the word or by the variable (exactly 1), then opened without either.
-  std::vector<std::string> word = act("e", T("w.in"), T("w.word"), T("w0.key"));
+  std::vector<std::string> word = with(act("e", T("w.in"), T("w.word"), T("w0.key")), "des");
   word.push_back("allowweak");
   sd_ok(word, "encryption with a weak key and the word allowweak");
   RunOptions env;
   env.env.push_back("SILLYDES_ALLOW_WEAK=1");
-  sd_ok(act("e", T("w.in"), T("w.env"), T("w0.key")), "encryption with a weak key and SILLYDES_ALLOW_WEAK=1", env);
+  sd_ok(with(act("e", T("w.in"), T("w.env"), T("w0.key")), "des"), "encryption with a weak key and SILLYDES_ALLOW_WEAK=1", env);
   RunOptions no;
   no.env.push_back("SILLYDES_ALLOW_WEAK=yes");
-  sd_rc(16, act("e", T("w.in"), T("w.no"), T("w0.key")), no, "SILLYDES_ALLOW_WEAK=yes allowed a weak key");
+  sd_rc(16, with(act("e", T("w.in"), T("w.no"), T("w0.key")), "des"), no, "SILLYDES_ALLOW_WEAK=yes allowed a weak key");
   need(!file_exists(T("w.no")), "error 16 left an output file");
   for (const char *f : { "w.word", "w.env" }) {
     sd_ok(act("d", T(f), T("w.dec"), T("w0.key")), "decryption with a weak key");
@@ -380,88 +390,212 @@ void weak_keys()
 
   // With a phrase a weak key is as good as never seen (the chance is about 2^-45), but the word is accepted, and it counts like the others.
   const std::string phrase = "The quick brown fox jumps over the lazy dog, again and again.";
-  std::vector<std::string> ph = act("e", T("w.in"), T("w.ph"), "phrase");
+  std::vector<std::string> ph = with(with(act("e", T("w.in"), T("w.ph"), "phrase"), "des"), "argon2id");
   ph.push_back("allowweak");
   sd_ok(ph, "encryption with a phrase and the word allowweak", with_stdin(phrase + "\n"));
   sd_ok(act("d", T("w.ph"), T("w.phout"), "phrase"), "decryption of what allowweak wrote with a phrase", with_stdin(phrase + "\n"));
   need(get(T("w.phout")) == hello, "phrase round trip with allowweak mismatch");
-  std::vector<std::string> twice = act("e", T("w.in"), T("w.twice"), T("w0.key"));
+  std::vector<std::string> twice = with(act("e", T("w.in"), T("w.twice"), T("w0.key")), "des");
   twice.push_back("allowweak");
   twice.push_back("allowweak");
   sd_rc(9, twice, RunOptions(), "allowweak twice");
   passed("allowweak: accepted with a phrase, a second word is error 9");
 }
 
-// The Argon2i mode: chosen when encrypting, by the word or by SILLYDES_ARGON2I=1, and recorded in header byte 7.
-void argon2i_mode(const std::string &phrase)
+// The phrase KDF: chosen when encrypting, by a word or a variable, and recorded in header bytes 4 to 7.
+// Argon2i (2 GiB, six passes, four lanes) unless Argon2id (one pass) is asked for; a word goes before a
+// variable, and of the two variables SILLYDES_ARGON2I goes first.
+void kdf_choice(const std::string &phrase)
 {
   const std::string hello = get(R("hello.sdes"));
   put(T("a2.in"), hello);
+  const std::string argon2i = B({ 21, 6, 4, 1 }), argon2id = B({ 21, 1, 4, 0 });
+  // Binary output, so that the header can be looked at.
+  auto kdf_of = [&](const std::string &file) { const std::string f = get(T(file)); return f.size() > 8 ? f.substr(4, 4) : std::string(); };
+  auto encrypt = [&](const std::string &out, const std::vector<std::string> &words, const std::vector<std::string> &env, const std::string &what) {
+    std::vector<std::string> args = act("e", T("a2.in"), T(out), "phrase");
+    for (const std::string &w : words) args.push_back(w);
+    RunOptions o = with_stdin(phrase + "\n");
+    o.env = env;
+    sd_ok(args, what, o);
+    return kdf_of(out);
+  };
 
-  // Binary output, so that byte 7 can be looked at. Default: Argon2id. The word: Argon2i. The variable alone: Argon2i.
-  sd_ok(act("e", T("a2.in"), T("a2.id"), "phrase"), "default encryption", with_stdin(phrase + "\n"));
-  need(get(T("a2.id")).size() > 7 && get(T("a2.id"))[7] == 0, "the default is not Argon2id");
-
-  std::vector<std::string> word = act("e", T("a2.in"), T("a2.word"), "phrase");
-  word.push_back("argon2i");
-  sd_ok(word, "encryption with the word argon2i", with_stdin(phrase + "\n"));
-  const std::string by_word = get(T("a2.word"));
-  need(by_word.size() > 7 && by_word[4] == 21 && by_word[5] == 6 && by_word[6] == 4 && by_word[7] == 1, "the word argon2i did not write 2^21 KiB, 6 passes, 4 lanes, variant 1");
-
-  RunOptions env = with_stdin(phrase + "\n");
-  env.env.push_back("SILLYDES_ARGON2I=1");
-  sd_ok(act("e", T("a2.in"), T("a2.env"), "phrase"), "encryption with SILLYDES_ARGON2I=1", env);
-  need(get(T("a2.env"))[7] == 1, "SILLYDES_ARGON2I=1 did not give Argon2i");
-
+  need(encrypt("a2.default", {}, {}, "encryption without a KDF word") == argon2i, "the default is not Argon2i with 2^21 KiB, 6 passes, 4 lanes");
+  need(encrypt("a2.word", { "argon2i" }, { "SILLYDES_ARGON2ID=1" }, "encryption with the word argon2i and SILLYDES_ARGON2ID=1") == argon2i,
+       "the word argon2i did not go before SILLYDES_ARGON2ID=1");
+  need(encrypt("a2.both", {}, { "SILLYDES_ARGON2ID=1", "SILLYDES_ARGON2I=1" }, "encryption with both KDF variables") == argon2i,
+       "SILLYDES_ARGON2I=1 did not go before SILLYDES_ARGON2ID=1");
   // Only exactly "1" counts, as for SILLYDES_REQUIRE_LOCK.
-  RunOptions not_one = with_stdin(phrase + "\n");
-  not_one.env.push_back("SILLYDES_ARGON2I=yes");
-  sd_ok(act("e", T("a2.in"), T("a2.no"), "phrase"), "encryption with SILLYDES_ARGON2I=yes", not_one);
-  need(get(T("a2.no"))[7] == 0, "SILLYDES_ARGON2I=yes gave Argon2i");
+  need(encrypt("a2.no", {}, { "SILLYDES_ARGON2ID=yes" }, "encryption with SILLYDES_ARGON2ID=yes") == argon2i, "SILLYDES_ARGON2ID=yes gave Argon2id");
+  need(encrypt("a2.id", { "argon2id" }, {}, "encryption with the word argon2id") == argon2id, "the word argon2id did not write 2^21 KiB, 1 pass, 4 lanes, variant 0");
+  need(encrypt("a2.idword", { "argon2id" }, { "SILLYDES_ARGON2I=1" }, "encryption with the word argon2id and SILLYDES_ARGON2I=1") == argon2id,
+       "the word argon2id did not go before SILLYDES_ARGON2I=1");
+  need(encrypt("a2.env", {}, { "SILLYDES_ARGON2ID=1" }, "encryption with SILLYDES_ARGON2ID=1") == argon2id, "SILLYDES_ARGON2ID=1 did not give Argon2id");
+  need(encrypt("a2.env2", {}, { "SILLYDES_ARGON2ID=1", "SILLYDES_ARGON2I=yes" }, "encryption with SILLYDES_ARGON2I=yes") == argon2id, "SILLYDES_ARGON2I=yes gave Argon2i");
+  passed("the phrase KDF: Argon2i unless the word argon2id or SILLYDES_ARGON2ID=1 asks for Argon2id; a word goes before a variable, SILLYDES_ARGON2I before SILLYDES_ARGON2ID");
 
-  // Decryption needs neither. With the word or the variable present it still follows the header.
-  sd_ok(act("d", T("a2.word"), T("a2.out"), "phrase"), "decryption of an Argon2i file", with_stdin(phrase + "\n"));
+  // Decryption needs neither. With a word or a variable present it still follows the header.
+  sd_ok(act("d", T("a2.default"), T("a2.out"), "phrase"), "decryption of an Argon2i file", with_stdin(phrase + "\n"));
   need(get(T("a2.out")) == hello, "Argon2i round trip mismatch");
-  std::vector<std::string> dword = act("d", T("a2.id"), T("a2.out2"), "phrase");
-  dword.push_back("argon2i");
   RunOptions denv = with_stdin(phrase + "\n");
   denv.env.push_back("SILLYDES_ARGON2I=1");
-  sd_ok(dword, "decryption of an Argon2id file with the word argon2i", denv);
+  sd_ok(with(act("d", T("a2.id"), T("a2.out2"), "phrase"), "argon2i"), "decryption of an Argon2id file with the word argon2i", denv);
   need(get(T("a2.out2")) == hello, "an Argon2id file did not decrypt when Argon2i was named");
-  passed("Argon2i by word and by variable, and decryption of both variants without either");
+  sd_ok(with(act("d", T("a2.env"), T("a2.out3"), "phrase"), "argon2id"), "decryption of an Argon2id file with the word argon2id", with_stdin(phrase + "\n"));
+  need(get(T("a2.out3")) == hello, "an Argon2id file did not decrypt when Argon2id was named");
+  passed("decryption of both variants without a word, and with a word that names the other");
 
   // Header byte 7 is authenticated: the keys of the other variant differ, so the flip is error 13.
-  std::string flipped = by_word;
+  std::string flipped = get(T("a2.word"));
   flipped[7] = 0;
   put(T("a2.flip"), flipped);
   sd_rc(13, act("d", T("a2.flip"), T("x"), "phrase"), with_stdin(phrase + "\n"), "an Argon2i file with byte 7 set to Argon2id was accepted");
   need(!file_exists(T("x")), "a refused file left an output file");
 
-  // A key file has no Argon2i: the word is an error when encrypting (before anything is asked or written), the variable is ignored.
-  std::vector<std::string> keyword = act("e", T("a2.in"), T("a2.k"), R("sample.key"));
-  keyword.push_back("argon2i");
-  sd_rc(10, keyword, RunOptions(), "the word argon2i with a key file was accepted");
-  need(!file_exists(T("a2.k")), "the word argon2i with a key file left an output file");
-  RunOptions kenv;
-  kenv.env.push_back("SILLYDES_ARGON2I=1");
-  sd_ok(act("e", T("a2.in"), T("a2.k"), R("sample.key")), "key file encryption with SILLYDES_ARGON2I=1", kenv);
-  need(get(T("a2.k"))[7] == 0, "SILLYDES_ARGON2I=1 changed a key file container");
-  std::vector<std::string> kdec = act("d", T("a2.k"), T("a2.kout"), R("sample.key"));
-  kdec.push_back("argon2i");
-  sd_ok(kdec, "key file decryption with the word argon2i", kenv);
-  need(get(T("a2.kout")) == hello, "key file round trip with the word argon2i mismatch");
+  // A key file has no KDF: either word is an error when encrypting (before anything is asked or written), the
+  // variables are ignored, and its container carries the Argon2id bytes.
+  for (const char *word : { "argon2i", "argon2id" }) {
+    sd_rc(10, with(act("e", T("a2.in"), T("a2.k"), R("sample.key")), word), RunOptions(), std::string("the word ") + word + " with a key file was accepted");
+    need(!file_exists(T("a2.k")), std::string("the word ") + word + " with a key file left an output file");
+  }
+  for (const char *variable : { "SILLYDES_ARGON2I=1", "SILLYDES_ARGON2ID=1" }) {
+    RunOptions kenv;
+    kenv.env.push_back(variable);
+    sd_ok(act("e", T("a2.in"), T("a2.k"), R("sample.key")), std::string("key file encryption with ") + variable, kenv);
+    need(kdf_of("a2.k") == argon2id, std::string(variable) + " changed a key file container");
+    for (const char *word : { "argon2i", "argon2id" }) {
+      sd_ok(with(act("d", T("a2.k"), T("a2.kout"), R("sample.key")), word), std::string("key file decryption with the word ") + word, kenv);
+      need(get(T("a2.kout")) == hello, std::string("key file round trip with the word ") + word + " mismatch");
+    }
+  }
 
-  // The word is like requirelock: at most once, and it counts toward the eight arguments.
-  std::vector<std::string> two = act("e", T("a2.in"), T("a2.two"), "phrase");
-  two.push_back("argon2i");
-  two.push_back("argon2i");
-  sd_rc(9, two, with_stdin(phrase + "\n"), "argon2i twice");
-  two.push_back("requirelock");
-  two.push_back("allowweak");
-  two.push_back("allowweak");
-  sd_rc(3, two, with_stdin(phrase + "\n"), "nine arguments");
+  // The words are like requirelock: each at most once; and the two together ask for two things, in any
+  // order and also when decrypting. All of it before the phrase is asked.
+  const std::vector<std::vector<std::string>> twice = { { "argon2i", "argon2i" }, { "argon2id", "argon2id" }, { "argon2i", "argon2id" }, { "argon2id", "argon2i" } };
+  for (const char *a : { "e", "d" })
+    for (const std::vector<std::string> &words : twice) {
+      RunResult r = sd(with(with(act(a, T("a2.id"), T("a2.two"), "phrase"), words[0]), words[1]), with_stdin(phrase + "\n"));
+      need(r.code == 9 && r.err.find("ERROR#9") != std::string::npos && r.err.find("argon2i") != std::string::npos && r.err.find("Enter key phrase") == std::string::npos,
+           words[0] + " with " + words[1] + " gave exit code " + str(r.code) + ": " + r.err);
+    }
   need(!file_exists(T("a2.two")), "a refused command line left an output file");
-  passed("argon2i: a key file refuses it when encrypting and ignores it otherwise, a second word is error 9, a ninth argument error 3");
+  passed("argon2i and argon2id: a key file refuses them when encrypting and ignores them otherwise, a second KDF word is error 9");
+}
+
+// The two formats, as far as this program has them. Format 5.2.0 is written when `des` or SILLYDES_DES=1
+// asks for it, and decryption takes the format from the file. Format 5.3.0 has no cipher in this
+// program, so the word that asks for it ends in error 4; what does not need the cipher is in place and
+// is tested here: the words, what goes before what, and the combinations that are an error.
+void formats()
+{
+  const std::string hello = get(R("hello.sdes"));
+  put(T("f.in"), hello);
+  const std::string magic520 = B({ 'S', 'D', 5, 0x20 });
+
+  // des by word and by variable, binary and e-mail; the files open without a word, and with either word.
+  sd_ok(with(act("e", T("f.in"), T("f.des"), R("sample.key")), "des"), "encryption with the word des");
+  need(get(T("f.des")).compare(0, 4, magic520) == 0, "the word des did not write the magic of format 5.2.0");
+  RunOptions env;
+  env.env.push_back("SILLYDES_DES=1");
+  sd_ok(act("e", T("f.in"), T("f.env"), R("sample.key")), "encryption with SILLYDES_DES=1", env);
+  need(get(T("f.env")).compare(0, 4, magic520) == 0, "SILLYDES_DES=1 did not write the magic of format 5.2.0");
+  sd_ok(with(act("em", T("f.in"), T("f.txt"), R("sample.key")), "des"), "e-mail encryption with the word des");
+  const std::string text = get(T("f.txt"));
+  need(text.find("*BEGIN SillyDES 5.2.0 message") != std::string::npos && text.find("*END SillyDES 5.2.0 message") != std::string::npos &&
+       text.find("5.3.0") == std::string::npos, "the word des did not write the tag lines of format 5.2.0");
+  const struct { const char *a, *file, *word; } opens[] = { { "d", "f.des", "" }, { "d", "f.env", "" }, { "dm", "f.txt", "" }, { "d", "f.des", "des" },
+                                                            { "d", "f.des", "aes" }, { "dm", "f.txt", "aes" }, { "dm", "f.txt", "des" } };
+  for (const auto &o : opens) {
+    std::vector<std::string> args = act(o.a, T(o.file), T("f.out"), R("sample.key"));
+    if (*o.word) args.push_back(o.word);
+    sd_ok(args, std::string("decryption of ") + o.file + " with the word '" + o.word + "'", env);
+    need(get(T("f.out")) == hello, std::string("decryption of ") + o.file + " with the word '" + o.word + "' gives something else");
+  }
+  passed("des and SILLYDES_DES=1 write format 5.2.0, binary and e-mail; decryption needs no word and ignores one");
+
+  // A magic or tag lines that name the other format: error 13, nothing written. The e-mail text keeps its
+  // CRC, which covers the bytes inside, so it is the container that is refused. An END line of the other
+  // format is no END line.
+  std::string crossed = get(T("f.des"));
+  crossed[3] = 0x30;
+  put(T("f.crossed"), crossed);
+  sd_rc(13, act("d", T("f.crossed"), T("f.x"), R("sample.key")), RunOptions(), "a 5.2.0 container under the 5.3.0 magic");
+  put(T("f.crossed.txt"), replace_all(text, "SillyDES 5.2.0", "SillyDES 5.3.0"));
+  RunResult r = sd(act("dm", T("f.crossed.txt"), T("f.x"), R("sample.key")));
+  need(r.code == 13 && r.err.find("ERROR#13") != std::string::npos, "a 5.2.0 container between 5.3.0 tag lines gave exit code " + str(r.code) + ": " + r.err);
+  put(T("f.mixed.txt"), replace_all(text, "*END SillyDES 5.2.0", "*END SillyDES 5.3.0"));
+  sd_rc(11, act("dm", T("f.mixed.txt"), T("f.x"), R("sample.key")), RunOptions(), "a 5.2.0 text with the END line of 5.3.0");
+  need(!file_exists(T("f.x")), "a refused file left an output file");
+  passed("a magic or tag lines of the other format are error 13, a foreign END line error 11");
+
+  // Words that ask for two formats, or for one twice: error 9, when encrypting and when decrypting.
+  const std::vector<std::vector<std::string>> twice = { { "aes", "des" }, { "des", "aes" }, { "aes", "aes" }, { "des", "des" } };
+  for (const char *a : { "e", "d" })
+    for (const std::vector<std::string> &words : twice) {
+      r = sd(with(with(act(a, T("f.des"), T("f.x"), R("sample.key")), words[0]), words[1]));
+      need(r.code == 9 && r.err.find("ERROR#9") != std::string::npos && r.err.find(words[1]) != std::string::npos,
+           words[0] + " with " + words[1] + " gave exit code " + str(r.code) + ": " + r.err);
+    }
+  // allowweak belongs to des. When encrypting in the other format the word is error 10 and names des,
+  // before anything is asked or written; a word goes before the variable; decryption takes any of it.
+  const std::string phrase = "The quick brown fox jumps over the lazy dog, again and again.";
+  const struct { const char *key; std::vector<std::string> words, env; } refused[] = {
+    { "key", { "aes", "allowweak" }, {} },
+    { "key", { "allowweak", "aes" }, { "SILLYDES_DES=1" } },
+    { "phrase", { "aes", "allowweak", "argon2id" }, {} },
+  };
+  for (const auto &c : refused) {
+    std::vector<std::string> args = act("e", T("f.in"), T("f.x"), strcmp(c.key, "phrase") == 0 ? "phrase" : R("sample.key"));
+    for (const std::string &w : c.words) args.push_back(w);
+    RunOptions o = with_stdin(phrase + "\n");
+    o.env = c.env;
+    r = sd(args, o);
+    need(r.code == 10 && r.err.find("ERROR#10") != std::string::npos && r.err.find("des") != std::string::npos && r.err.find("Enter key phrase") == std::string::npos,
+         "allowweak with aes gave exit code " + str(r.code) + ": " + r.err);
+  }
+  sd_ok(with(with(act("d", T("f.des"), T("f.out"), R("sample.key")), "aes"), "allowweak"), "decryption with the words aes and allowweak");
+  sd_ok(with(with(act("dm", T("f.txt"), T("f.out"), R("sample.key")), "allowweak"), "aes"), "e-mail decryption with the words allowweak and aes");
+  RunOptions des_env;
+  des_env.env.push_back("SILLYDES_DES=1");
+  sd_ok(with(act("e", T("f.in"), T("f.aw"), R("sample.key")), "allowweak"), "encryption with SILLYDES_DES=1 and the word allowweak", des_env);
+  need(get(T("f.aw")).compare(0, 4, magic520) == 0, "SILLYDES_DES=1 with allowweak did not write format 5.2.0");
+  need(!file_exists(T("f.x")), "a refused command line left an output file");
+  passed("aes with des is error 9; allowweak when encrypting with aes is error 10");
+
+  // The most that a command line can hold is eight arguments, one word of each kind among them; a ninth is error 3.
+  std::vector<std::string> full = { "act=e", "in=" + T("f.in"), "out=" + T("f.full"), "phrase", "des", "argon2id", "requirelock", "allowweak" };
+  r = sd(full, with_stdin(phrase + "\n"));
+  need(r.code == 0 || r.code == 15, "a command line with one word of each kind gave exit code " + str(r.code) + ": " + r.err);
+  need((r.code == 0) == file_exists(T("f.full")), "a command line with one word of each kind: exit code and output file do not agree");
+  full.push_back("key=" + R("sample.key"));
+  sd_rc(3, full, with_stdin(phrase + "\n"), "nine arguments");
+  passed("eight arguments are the most; a ninth is error 3");
+
+  // The usage text names the release, every word and every variable.
+  r = sd({});
+  need(r.code == 3, "the usage text came with exit code " + str(r.code));
+  for (const char *word : { "SillyDES 5.3.0", "Usage:", "[aes|des]", "[argon2i|argon2id]", "[requirelock]", "[allowweak]", "SILLYDES_DES=1", "SILLYDES_ARGON2I=1",
+                            "SILLYDES_ARGON2ID=1", "SILLYDES_ALLOW_WEAK=1", "5.2.0" })
+    need(r.out.find(word) != std::string::npos, std::string("the usage text does not have ") + word + ": " + r.out);
+  passed("the usage text names the release, the words and the variables");
+
+  // What waits for the cipher of format 5.3.0. Without a word or a variable the program writes format
+  // 5.2.0, and `aes` is error 4 with a message that says why, nothing written; a variable that asks for
+  // DES does not change that, the word goes before it. SILLYDES_ALLOW_WEAK=1 is not the word allowweak:
+  // it is no error with aes, so the run ends where every run with aes ends.
+  sd_ok(act("e", T("f.in"), T("f.none"), R("sample.key")), "encryption without a format word");
+  need(get(T("f.none")).compare(0, 4, magic520) == 0, "without a word the program did not write format 5.2.0");
+  const struct { const char *a; std::vector<std::string> env; } no_cipher[] = { { "e", {} }, { "em", {} }, { "e", { "SILLYDES_DES=1" } }, { "e", { "SILLYDES_ALLOW_WEAK=1" } } };
+  for (const auto &c : no_cipher) {
+    RunOptions o;
+    o.env = c.env;
+    r = sd(with(act(c.a, T("f.in"), T("f.x"), R("sample.key")), "aes"), o);
+    need(r.code == 4 && r.err.find("ERROR#4") != std::string::npos && r.err.find("5.3.0") != std::string::npos,
+         "aes gave exit code " + str(r.code) + ": " + r.err);
+    need(!file_exists(T("f.x")), "aes left an output file");
+  }
+  passed("format 5.3.0 has no cipher in this build: aes is error 4, and without a word format 5.2.0 is written");
 }
 
 void wrong_keys()
@@ -509,7 +643,7 @@ void block_tests()
   std::string blk = random_bytes(256), rep;
   for (int i = 0; i < 9; i++) rep += blk;
   put(T("rep.bin"), rep);
-  sd_ok(act("e", T("rep.bin"), T("rep.enc"), R("sample.key")), "encryption of repeated blocks");
+  sd_ok(with(act("e", T("rep.bin"), T("rep.enc"), R("sample.key")), "des"), "encryption of repeated blocks");
   std::string enc = get(T("rep.enc"));
   auto block = [&](const std::string &file, int i) { return file.substr(HDR + 256 * (size_t)i, 256); };
   std::set<std::string> distinct;
@@ -523,7 +657,7 @@ void block_tests()
   need(distinct.size() == 9, "repeated plaintext blocks give equal ciphertext blocks");
   passed("repeated plaintext blocks leave no pattern");
 
-  sd_ok(act("e", T("rep.bin"), T("rep2.enc"), R("sample.key")), "second encryption of repeated blocks");
+  sd_ok(with(act("e", T("rep.bin"), T("rep2.enc"), R("sample.key")), "des"), "second encryption of repeated blocks");
   std::string enc2 = get(T("rep2.enc"));
   for (int i = 0; i < 9; i++) need(differing_bytes(block(enc, i), block(enc2, i)) > 200, "the same block is nearly equal in two encryptions");
   passed("random IV makes every block differ between runs");
@@ -780,7 +914,7 @@ void terminal_tests(const std::string &nfc)
 
   // Encryption asks twice. The phrase has Latin, Greek and Japanese text and a character outside the
   // BMP (a surrogate pair on Windows), and must be the same keys as the same text through a pipe.
-  t = run_on_terminal(exe, act("e", T("t.txt"), T("t.bin"), "phrase"), { { "minimum", nfc + enter }, { "Repeat", nfc + enter } });
+  t = run_on_terminal(exe, with(act("e", T("t.txt"), T("t.bin"), "phrase"), "argon2id"), { { "minimum", nfc + enter }, { "Repeat", nfc + enter } });
   ran(t, 0, "encryption with a typed phrase");
   need(silent(t), "the typed phrase was echoed");
   sd_ok(act("d", T("t.bin"), T("t.out"), "phrase"), "decryption through a pipe of a file made with a typed phrase", with_stdin(nfc + "\n"));
@@ -792,7 +926,7 @@ void terminal_tests(const std::string &nfc)
   passed("a phrase typed into a terminal, with a character outside the BMP, is not echoed and gives the keys of the same phrase piped");
 
   // A phrase that is too short, then one that does not match its repetition, then a good pair.
-  t = run_on_terminal(exe, act("e", T("t.txt"), T("t2.bin"), "phrase"),
+  t = run_on_terminal(exe, with(act("e", T("t.txt"), T("t2.bin"), "phrase"), "argon2id"),
                       { { "minimum", "too short" + enter }, { "minimum", nfc + enter }, { "Repeat", nfc + "x" + enter },
                         { "minimum", nfc + enter }, { "Repeat", nfc + enter } });
   ran(t, 0, "retries at the prompt");
@@ -835,7 +969,7 @@ void powershell_tests(const std::string &nfc)
   auto encrypt = [&](const std::string &shell, const std::string &prefix, const std::string &out) {
     // The phrase is a literal of the script, which arrives as UTF-16; only the pipe to the program is in question.
     const std::string script = prefix + q + nfc + q + " | & " + q + exe + q + " act=e in=" + q + T("ps.txt") + q + " out=" + q + out + q +
-                               " phrase; exit $LASTEXITCODE";
+                               " phrase argon2id; exit $LASTEXITCODE";
     return powershell(shell, script);
   };
   auto decrypts = [&](const std::string &file) {
@@ -851,7 +985,7 @@ void powershell_tests(const std::string &nfc)
     const std::string out = T(i ? "cmd65001.bin" : "cmd.bin");
     // cmd takes a / for the start of an option: the paths need backslashes.
     auto bs = [](const std::string &path) { return replace_all(path, "/", "\\"); };
-    const std::string script = std::string(i ? "chcp 65001>nul & " : "chcp 437>nul & ") + "echo " + nfc + "| " + bs(exe) + " act=e in=" + bs(T("ps.txt")) + " out=" + bs(out) + " phrase";
+    const std::string script = std::string(i ? "chcp 65001>nul & " : "chcp 437>nul & ") + "echo " + nfc + "| " + bs(exe) + " act=e in=" + bs(T("ps.txt")) + " out=" + bs(out) + " phrase argon2id";
     RunResult r = run_program(cmd, { "/c", script }, RunOptions());
     printf("info: cmd.exe%s piped the phrase: encryption exit code %d, a file that %s with the phrase as UTF-8\n", i ? " after chcp 65001" : " after chcp 437 (the default of many installations)", r.code,
            r.code == 0 && decrypts(out) ? "decrypts" : "does not decrypt");
@@ -970,7 +1104,7 @@ void residue_with(const Scanner &sc, const std::string &nfc, const std::string &
   std::string lng;
   for (int i = 0; i < 5000; i++) lng += alphabet[rng() % alphabet.size()];
   const std::string pmarks = mask(lng.substr(0, 16)) + "," + mask(lng.substr(2500, 16)) + "," + mask(PT);
-  need(hits(pmarks, exe, act("e", T("rin.txt"), T("lp.bin"), "phrase"), lng + "\n") == 0, "phrase or plaintext left in memory after encryption");
+  need(hits(pmarks, exe, with(act("e", T("rin.txt"), T("lp.bin"), "phrase"), "argon2id"), lng + "\n") == 0, "phrase or plaintext left in memory after encryption");
   need(hits(pmarks, exe, act("d", T("lp.bin"), T("lp.out"), "phrase"), lng + "\n") == 0, "phrase or plaintext left in memory after decryption");
   need(get(T("lp.out")) == rin, "residue test phrase round trip");
   need(hits(pmarks, exe, act("d", T("lp.bin"), T("x"), "phrase"), lng.substr(0, 4999) + "\n") == 0, "phrase left in memory after authentication failure");
@@ -979,7 +1113,7 @@ void residue_with(const Scanner &sc, const std::string &nfc, const std::string &
   // A phrase outside ASCII goes through the normalisation, which holds it as code points too. The marks:
   // the Japanese part of the phrase as UTF-8, and its first four characters as 32-bit values.
   const std::string umarks = maskhex("e697a5e69cace8aa9ee381aee38386e382b9e38388") + "," + maskhex("e56500002c6700009e8a00006e300000") + "," + mask(PT);
-  need(hits(umarks, exe, act("e", T("rin.txt"), T("up.bin"), "phrase"), other + "\r\n") == 0, "non-ASCII phrase or plaintext left in memory after encryption");
+  need(hits(umarks, exe, with(act("e", T("rin.txt"), T("up.bin"), "phrase"), "argon2id"), other + "\r\n") == 0, "non-ASCII phrase or plaintext left in memory after encryption");
   need(hits(umarks, exe, act("d", T("up.bin"), T("up.out"), "phrase"), nfc + "\n") == 0, "non-ASCII phrase or plaintext left in memory after decryption");
   need(get(T("up.out")) == rin, "residue test non-ASCII round trip");
   passed(("no phrase left in memory after its normalisation (" + sc.name + ")").c_str());
@@ -1015,6 +1149,9 @@ struct InteropCase {
   InteropKey key;
   bool shell;  // made through PowerShell or cmd.exe: Windows only
 };
+// The phrase files are made with Argon2id, which takes a quarter of the time, but for the one named
+// here, which is made with what the program does when nothing is asked: Argon2i.
+const char *const interop_default_kdf = "binary-ascii-phrase";
 const InteropCase interop_cases[] = {
   { "binary-keyfile", false, KEY_FILE, false },
   { "armored-keyfile", true, KEY_FILE, false },
@@ -1049,8 +1186,9 @@ void interop_make(const std::string &dir, const std::string &label)
     if (c.shell) continue;
     const std::string phrase = c.key == ASCII_PHRASE ? interop_ascii_phrase : strcmp(c.name, "armored-other-phrase") == 0 ? other_phrase() : nfc_phrase();
     auto t0 = std::chrono::steady_clock::now();
-    sd_ok(act(c.armored ? "em" : "e", T("plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase"), label + " " + c.name,
-          with_stdin(c.key == KEY_FILE ? std::string() : phrase + "\n"));
+    std::vector<std::string> args = act(c.armored ? "em" : "e", T("plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase");
+    if (c.key != KEY_FILE && strcmp(c.name, interop_default_kdf) != 0) args.push_back("argon2id");
+    sd_ok(args, label + " " + c.name, with_stdin(c.key == KEY_FILE ? std::string() : phrase + "\n"));
     made(c, milliseconds_since(t0));
   }
 #ifdef _WIN32
@@ -1076,7 +1214,7 @@ void interop_make(const std::string &dir, const std::string &label)
     }
   };
   auto piped = [&](const std::string &prefix, const std::string &out) {
-    return prefix + q + nfc_phrase() + q + " | & " + q + exe + q + " act=e in=" + q + T("plain.bin") + q + " out=" + q + out + q + " phrase; exit $LASTEXITCODE";
+    return prefix + q + nfc_phrase() + q + " | & " + q + exe + q + " act=e in=" + q + T("plain.bin") + q + " out=" + q + out + q + " phrase argon2id; exit $LASTEXITCODE";
   };
   auto path_of = [&](const char *name) {
     for (const InteropCase &c : interop_cases)
@@ -1094,7 +1232,7 @@ void interop_make(const std::string &dir, const std::string &label)
   if (!cmd.empty()) {
     auto bs = [](const std::string &path) { return replace_all(path, "/", "\\"); };
     auto t0 = std::chrono::steady_clock::now();
-    const std::string script = "chcp 65001>nul & echo " + nfc_phrase() + "| " + bs(exe) + " act=e in=" + bs(T("plain.bin")) + " out=" + bs(path_of("cmd-phrase")) + " phrase";
+    const std::string script = "chcp 65001>nul & echo " + nfc_phrase() + "| " + bs(exe) + " act=e in=" + bs(T("plain.bin")) + " out=" + bs(path_of("cmd-phrase")) + " phrase argon2id";
     RunResult r = run_program(cmd, { "/c", script }, RunOptions());
     need(r.code == 0 && file_exists(path_of("cmd-phrase")), label + " cmd-phrase: " + r.err + r.out);
     for (const InteropCase &c : interop_cases)
@@ -1198,7 +1336,8 @@ int main(int argc, char **argv)
   golden_files(phrase, nfc);
   round_trips();
   phrases(phrase);
-  argon2i_mode(phrase);
+  kdf_choice(phrase);
+  formats();
   weak_keys();
   wrong_keys();
   block_tests();

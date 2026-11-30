@@ -26,16 +26,25 @@ struct Args {
   bool binary = true;  // false: e-mail (armored) text
   bool usephrase = false;
   bool requirelock = false;
-  bool argon2i = false;
+  bool aes = false, des = false;  // the format to write; neither: SILLYDES_DES=1, else DEFAULT_FORMAT
+  bool argon2i = false, argon2id = false;  // the phrase KDF; neither: the variables, else DEFAULT_KDF
   bool allowweak = false;
   std::string in, out, keyfile;
 };
 
+// The word that asks for a format when encrypting.
+const char *word_of(Format format)
+{
+  return format == FORMAT_520 ? "des" : "aes";
+}
+
 void usage()
 {
+  const std::string unasked = word_of(DEFAULT_FORMAT);
   write_message(MSG_OUT,
     "SillyDES " PACKAGE_VERSION " Copyright (C) by Andy van Wezel 1993 - 1994, 2026\n\n"
-    "Usage: sillydes act=e|d|em|dm in=infile out=outfile phrase|key=keyfile [requirelock] [argon2i] [allowweak]\n"
+    "Usage: sillydes act=e|d|em|dm in=infile out=outfile phrase|key=keyfile [aes|des]\n"
+    "                [argon2i|argon2id] [requirelock] [allowweak]\n"
     " e            Encryption.\n"
     " d            Decryption.\n"
     " em           Encryption to e-mail message.\n"
@@ -44,16 +53,22 @@ void usage()
     " outfile      Result of en/decryption.\n"
     " keyfile      Contains the eight keys.\n"
     " phrase       Prompt for a phrase (min. 20 characters, 2 GiB of memory).\n"
+    " aes, des     Optional, when encrypting: the format to write. aes is format 5.3.0 (AES-128\n"
+    "              layers), des (or SILLYDES_DES=1) is format 5.2.0 (DES layers). Without a word\n"
+    "              or the variable: " + unasked + ". Decryption needs no word: the file says which it is.\n"
+    " argon2i, argon2id\n"
+    "              Optional, when encrypting with phrase: how the phrase becomes keys. Argon2i\n"
+    "              (the default; SILLYDES_ARGON2I=1) is for a machine shared with untrusted code,\n"
+    "              Argon2id (SILLYDES_ARGON2ID=1) is about four times faster. A word goes before\n"
+    "              a variable. Decryption needs no word.\n"
     " requirelock  Optional, with phrase: stop (error 15) if the 2 GiB cannot be locked in RAM.\n"
-    " argon2i      Optional, when encrypting with phrase (or SILLYDES_ARGON2I=1): Argon2i instead of\n"
-    "              Argon2id, for a machine shared with untrusted code; about four times slower.\n"
-    "              Decryption needs no word.\n"
-    " allowweak    FOR RESEARCH ONLY, never for real data. Optional, when encrypting (or\n"
+    " allowweak    FOR RESEARCH ONLY, never for real data. Optional, when encrypting with des (or\n"
     "              SILLYDES_ALLOW_WEAK=1): accept weak DES keys, from a keyfile or a phrase\n"
     "              (error 16 otherwise). Decryption accepts them without it.\n\n"
-    "*SillyDES performs a DES8 encryption with 2048-bit whitening on textfiles or\n"
-    " executables. The block size grows to 2048 bits. Eight 64-bit keys feed\n"
-    " every layer. Output is authenticated (HMAC-SHA-512).\n"
+    "*SillyDES encrypts textfiles or executables in one of two formats. Format 5.2.0 performs\n"
+    " a DES8 encryption with 2048-bit whitening: the block size grows to 2048 bits and eight\n"
+    " 64-bit keys feed every layer. Format 5.3.0 has AES-128 layers on a 512-bit block.\n"
+    " Output is authenticated (HMAC-SHA-512).\n"
     "*SillyDES is free software released under the MIT License (see the LICENSE file),\n"
     " and provided as is. Andy van Wezel makes no claims and offers no warranties\n"
     " of any sort with SillyDES.\n"
@@ -68,7 +83,8 @@ Args parse_args(const std::vector<std::string> &argv)
   Args a;
   int bewerking = -1;  // 1 = encrypt, 2 = decrypt, 0 = invalid
 
-  if (argv.size() < 5 || argv.size() > 8) errorexit(3);
+  // The program, the four that every run needs, and at most one word of each of the four optional kinds.
+  if (argv.size() < 5 || argv.size() > 9) errorexit(3);
 
   for (size_t i = 1; i < argv.size(); i++) {
     const std::string &arg = argv[i];
@@ -97,9 +113,18 @@ Args parse_args(const std::vector<std::string> &argv)
     } else if (name == "requirelock") {
       if (a.requirelock) { errarg = "requirelock"; errorexit(9); }
       a.requirelock = true;
+    } else if (name == "aes") {
+      if (a.aes) { errarg = "aes"; errorexit(9); }
+      a.aes = true;
+    } else if (name == "des") {
+      if (a.des) { errarg = "des"; errorexit(9); }
+      a.des = true;
     } else if (name == "argon2i") {
       if (a.argon2i) { errarg = "argon2i"; errorexit(9); }
       a.argon2i = true;
+    } else if (name == "argon2id") {
+      if (a.argon2id) { errarg = "argon2id"; errorexit(9); }
+      a.argon2id = true;
     } else if (name == "allowweak") {
       if (a.allowweak) { errarg = "allowweak"; errorexit(9); }
       a.allowweak = true;
@@ -118,8 +143,11 @@ Args parse_args(const std::vector<std::string> &argv)
   if (a.out.empty())   { errarg = "out="; errorexit(10); }
   if (a.keyfile.empty() && !a.usephrase) { errarg = "phrase;key="; errorexit(10); }
   a.encrypt = bewerking == 1;
-  // Argon2i is a way to derive keys from a phrase; asked for on encryption without one it is a mistake, not a no-op.
-  if (a.encrypt && a.argon2i && !a.usephrase) { errarg = "phrase"; errorexit(10); }
+  // Two words that ask for different things: the format, or the phrase KDF, is given twice.
+  if (a.aes && a.des) { errarg = "aes;des"; errorexit(9); }
+  if (a.argon2i && a.argon2id) { errarg = "argon2i;argon2id"; errorexit(9); }
+  // Argon2i and Argon2id are ways to derive keys from a phrase; asked for on encryption without one it is a mistake, not a no-op.
+  if (a.encrypt && (a.argon2i || a.argon2id) && !a.usephrase) { errarg = "phrase"; errorexit(10); }
   return a;
 }
 
@@ -129,6 +157,15 @@ SILLYDES_NOINLINE int run(const std::vector<std::string> &argv)
 {
   if (argv.size() == 1) { usage(); return 3; }
   Args args = parse_args(argv);
+
+  // What encryption writes. A word goes before a variable, and of the two KDF variables Argon2i goes
+  // first. Decryption follows the file: its magic or its tag lines for the format, its header for the KDF.
+  const Format format = args.des ? FORMAT_520 : args.aes ? FORMAT_530 : des_requested() ? FORMAT_520 : DEFAULT_FORMAT;
+  KdfParams kdf = KEYFILE_KDF;
+  if (args.usephrase)
+    kdf = args.argon2i ? ARGON2I_KDF : args.argon2id ? ARGON2ID_KDF : argon2i_requested() ? ARGON2I_KDF : argon2id_requested() ? ARGON2ID_KDF : DEFAULT_KDF;
+  // Weak keys are a matter of DES; the word asked for on encryption in another format is a mistake, not a no-op.
+  if (args.encrypt && args.allowweak && format != FORMAT_520) { errarg = "des"; errorexit(10); }
 
   KeyInput keys;
   keys.usephrase = args.usephrase;
@@ -143,12 +180,15 @@ SILLYDES_NOINLINE int run(const std::vector<std::string> &argv)
 
   Buf d = readfile(args.in);
   if (args.encrypt) {
-    // The variant is written in the header, so decryption needs neither the word nor the variable.
-    seal(d, keys, args.usephrase && (args.argon2i || argon2i_requested()) ? ARGON2I_KDF : DEFAULT_KDF);
-    if (!args.binary) d = high2low(d);
-  } else {
-    if (!args.binary) d = low2high(d, args.in);
+    seal(d, keys, format, kdf);
+    if (!args.binary) d = high2low(d, format);
+  } else if (args.binary) {
     unseal(d, keys);
+  } else {
+    // The tag lines of an e-mail text name a format, and the container inside must be of that format.
+    Format tagged = FORMAT_520;
+    d = low2high(d, args.in, &tagged);
+    unseal(d, keys, &tagged);
   }
   writefile(args.out, d);
   return 0;

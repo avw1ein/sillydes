@@ -49,6 +49,10 @@ bool same_file(const std::string &a, const std::string &b);
 // UINT64_MAX if the OS does not tell.
 uint64_t available_memory();
 
+// True if the CPU has the AES instructions that aes_x86.cpp or aes_arm.cpp use: AES-NI on x86-64, the
+// ARMv8 Cryptography Extensions on arm64. False on any other CPU.
+bool cpu_has_aes();
+
 // Disables core dumps and the attaching of debuggers by other processes of the same user, as far
 // as the OS lets a program do that, and switches the CPU to data-independent timing where it has
 // such a mode (arm64 DIT). Best effort, never fatal.
@@ -76,6 +80,10 @@ void *secret_map(size_t n);
 bool lock_required();
 // True if the environment selects Argon2i for encryption in phrase mode (SILLYDES_ARGON2I=1).
 bool argon2i_requested();
+// True if the environment selects Argon2id for encryption in phrase mode (SILLYDES_ARGON2ID=1).
+bool argon2id_requested();
+// True if the environment selects format 5.2.0, the DES core, for encryption (SILLYDES_DES=1).
+bool des_requested();
 // True if the environment allows weak DES keys when encrypting (SILLYDES_ALLOW_WEAK=1); for research only.
 bool weak_keys_allowed();
 // Faults in and locks a window of stack below the caller, so that keys, key schedules and hash

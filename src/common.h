@@ -66,14 +66,36 @@ template <class T, class U> bool operator!=(const LockedAllocator<T> &, const Lo
 typedef std::vector<uint8_t, SecureAllocator<uint8_t>> Buf;
 typedef std::vector<uint8_t, LockedAllocator<uint8_t>> SecretBuf;
 
-// Container: MAGIC | log2(memory in KiB), passes, lanes, variant | salt | IV | ciphertext | HMAC-SHA-512 tag.
-enum { SALT_LEN = 16, IV_LEN = 256, HDR_LEN = 4 + 4 + SALT_LEN + IV_LEN, TAG_LEN = 64, NL = 8 };
+// A container, in every format:
+//   magic | log2(memory in KiB), passes, lanes, variant | salt | IV | ciphertext | HMAC-SHA-512 tag
+// What differs between the formats is the block of the cipher, and with it the IV (one block), the
+// header and the padding (1 to block_len bytes).
+enum Format { FORMAT_520, FORMAT_530 };
+enum { SALT_LEN = 16, TAG_LEN = 64, NL = 8, MAX_IV_LEN = 256 };
+struct FormatInfo {
+  const char *name;   // hashed into the keys and written in the e-mail tags
+  const char *magic;  // the first four bytes of a container
+  size_t block_len;
+  size_t iv_len;
+  size_t hdr_len;     // magic, the four KDF bytes, salt, IV
+};
+const FormatInfo &format_info(Format format);
+// The format whose magic the four bytes at p are; false if they are the magic of none.
+bool format_of_magic(const uint8_t *p, Format *format);
+// The format that encryption writes when neither `aes` nor `des` (nor SILLYDES_DES=1) asks for one.
+static const Format DEFAULT_FORMAT = FORMAT_520;
+
 enum { KDF_ARGON2ID = 0, KDF_ARGON2I = 1 };  // the variant byte of the header
 struct KdfParams { uint32_t logm, t, p, variant; };
-static const KdfParams DEFAULT_KDF = { 21, 1, 4, KDF_ARGON2ID };  // 2 GiB of memory per guess (RFC 9106 first recommendation)
+static const KdfParams ARGON2ID_KDF = { 21, 1, 4, KDF_ARGON2ID };  // 2 GiB of memory per guess (RFC 9106 first recommendation)
 // Data-independent memory addressing for hosts that share a CPU with untrusted code; it needs more passes
 // to hold the same ground against time-memory trade-offs (RFC 9106 section 7.2).
 static const KdfParams ARGON2I_KDF = { 21, 6, 4, KDF_ARGON2I };
+// What a phrase goes through when neither `argon2i` nor `argon2id` (nor one of their variables) asks.
+static const KdfParams DEFAULT_KDF = ARGON2I_KDF;
+// The four KDF bytes of a container made with a key file. No KDF runs for it and nothing reads them,
+// but they are part of what the tag covers and must be parameters that kdf_ok accepts.
+static const KdfParams KEYFILE_KDF = ARGON2ID_KDF;
 static const uint64_t MAX_KDF_BYTES = 1ull << 31;
 
 // Names the file or argument that the next errorexit message refers to.

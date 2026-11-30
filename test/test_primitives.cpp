@@ -2,11 +2,15 @@
 // Copyright (c) 1993-1994, 2026 Andy van Wezel
 //
 // Unit tests for the hash primitives, the block cipher and the handling of text from outside.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <new>
 
+#include "aes.h"
+#include "aes_sbox_ct.h"
 #include "armor.h"
 #include "blake2b.h"
 #include "common.h"
@@ -44,6 +48,10 @@ static void unhex(const char *s, uint8_t *out, size_t n)
 }
 
 static int fails;
+
+// The sizes and the magic of format 5.2.0, for the tests of the DES core and of its container.
+enum { IV_LEN = 256, HDR_LEN = 4 + 4 + SALT_LEN + IV_LEN };
+static const char *const MAGIC = MAGIC_520;
 
 // FIPS 46 S-boxes, the reference for the generated circuits in des_sbox_ct.h.
 static const uint8_t fips_sbox[8][64] = {
@@ -102,6 +110,45 @@ static int circuit_sbox(int s, int x)
     v |= (o[k] & 1) << (3 - k);
   }
   return v;
+}
+
+// The AES S-box from its definition (FIPS 197, section 5.1.1), the reference for the circuits in
+// aes_sbox_ct.h: the inverse in GF(2^8) modulo x^8 + x^4 + x^3 + x + 1, then the affine map.
+static uint8_t gf256_mul(uint8_t a, uint8_t b)
+{
+  uint8_t p = 0;
+  for (int i = 0; i < 8; i++) {
+    if (b & 1) p ^= a;
+    a = (uint8_t)((a << 1) ^ ((a & 0x80) ? 0x1B : 0));
+    b >>= 1;
+  }
+  return p;
+}
+
+static uint8_t fips_aes_sbox(uint8_t x)
+{
+  uint8_t inv = 0;
+  for (int y = 1; y < 256; y++)
+    if (gf256_mul(x, (uint8_t)y) == 1) inv = (uint8_t)y;
+  uint8_t s = 0x63;
+  for (int i = 0; i < 5; i++) s ^= (uint8_t)((inv << i) | (inv >> (8 - i)));
+  return s;
+}
+
+// MB/s of one pass of the AES layer over data in memory, measured for a tenth of a second.
+static double aes_speed(const Aes128 &a)
+{
+  Buf data(1 << 16);
+  randbytes(data.data(), data.size());
+  const auto t0 = std::chrono::steady_clock::now();
+  double seconds = 0;
+  size_t bytes = 0;
+  while (seconds < 0.1) {
+    for (size_t i = 0; i < data.size(); i += 64) a.layer(&data[i], true);
+    bytes += data.size();
+    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  }
+  return (double)bytes / 1e6 / seconds;
 }
 
 static int diffbytes(const uint8_t *a, const uint8_t *b)
@@ -363,6 +410,12 @@ int main()
   {
     if (!kdf_ok(DEFAULT_KDF)) { puts("FAIL: default KDF parameters rejected"); fails++; }
     if (!kdf_ok(ARGON2I_KDF)) { puts("FAIL: Argon2i KDF parameters rejected"); fails++; }
+    if (!kdf_ok(ARGON2ID_KDF) || !kdf_ok(KEYFILE_KDF)) { puts("FAIL: Argon2id KDF parameters rejected"); fails++; }
+    // A phrase goes through Argon2i with six passes unless something asks for Argon2id with one, both
+    // with 2 GiB and four lanes; a key file container carries the Argon2id bytes.
+    auto is = [](const KdfParams &k, uint32_t t, uint32_t variant) { return k.logm == 21 && k.t == t && k.p == 4 && k.variant == variant; };
+    if (!is(DEFAULT_KDF, 6, KDF_ARGON2I) || !is(ARGON2I_KDF, 6, KDF_ARGON2I) || !is(ARGON2ID_KDF, 1, KDF_ARGON2ID) || !is(KEYFILE_KDF, 1, KDF_ARGON2ID))
+      { puts("FAIL: the KDF parameters of the program"); fails++; }
     KdfParams bad[] = { { 9, 1, 1, 0 }, { 22, 1, 1, 0 }, { 21, 0, 1, 0 }, { 21, 5, 1, 0 }, { 21, 1, 0, 0 }, { 21, 1, 9, 0 },
                         { 21, 2, 4, 1 }, { 21, 9, 4, 1 }, { 9, 6, 4, 1 }, { 22, 6, 4, 1 }, { 21, 6, 0, 1 }, { 21, 6, 9, 1 },  // Argon2i
                         { 21, 1, 4, 2 }, { 21, 6, 4, 255 } };                                                                  // unknown variant
@@ -430,6 +483,129 @@ int main()
     z[8 * 13 + 2] ^= 0x10;
     d.layer(z, true);
     if (activewords(y, z) != 1 || !memcmp(y + 8 * 13, z + 8 * 13, 8)) { puts("FAIL: lanes not independent"); fails++; }
+  }
+
+  // AES-128. First the S-box circuits, on every byte, against the S-box computed from its definition
+  // (and that against the two values FIPS 197 names).
+  {
+    if (fips_aes_sbox(0x00) != 0x63 || fips_aes_sbox(0x53) != 0xED) { puts("FAIL: the reference AES S-box"); fails++; }
+    for (int first = 0; first < 256; first += 64) {
+      uint64_t q[8] = {}, back[8];
+      for (int j = 0; j < 64; j++)
+        for (int k = 0; k < 8; k++) q[k] |= (uint64_t)(((first + j) >> k) & 1) << j;
+      aes_sbox(q);
+      memcpy(back, q, sizeof back);
+      aes_inv_sbox(back);
+      for (int j = 0; j < 64; j++) {
+        int got = 0, inv = 0;
+        for (int k = 0; k < 8; k++) { got |= (int)((q[k] >> j) & 1) << k; inv |= (int)((back[k] >> j) & 1) << k; }
+        if (got != fips_aes_sbox((uint8_t)(first + j))) { printf("FAIL: AES S-box circuit at %02x: %02x\n", first + j, got); fails++; }
+        if (inv != first + j) { printf("FAIL: AES inverse S-box circuit at %02x: %02x\n", got, inv); fails++; }
+      }
+    }
+  }
+
+  // AES-128 against published vectors, both directions: FIPS 197 appendix B and appendix C.1, one word
+  // at a time, and the four blocks of SP 800-38A F.1.1 as the four words of one layer. The portable code
+  // always, and the code for the AES instructions where the build and the CPU have them.
+  {
+    const bool hw = Aes128::hardware_available();
+    struct { const char *k, *p, *c; } v[] = {
+      { "2b7e151628aed2a6abf7158809cf4f3c", "3243f6a8885a308d313198a2e0370734", "3925841d02dc09fbdc118597196a0b32" },
+      { "000102030405060708090a0b0c0d0e0f", "00112233445566778899aabbccddeeff", "69c4e0d86a7b0430d8cdb78070b4c55a" },
+    };
+    const char *ecb_key = "2b7e151628aed2a6abf7158809cf4f3c";
+    const char *ecb_plain = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+    const char *ecb_cipher = "3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf43b1cd7f598ece23881b00e3ed0306887b0c785e27e8ad3f8223207104725dd4";
+    for (int path = 0; path < (hw ? 2 : 1); path++) {
+      const bool hardware = path == 1;
+      const std::string name = hardware ? "aes (CPU instructions) " : "aes (portable) ";
+      for (auto &t : v) {
+        uint8_t k[16], x[16];
+        unhex(t.k, k, 16);
+        unhex(t.p, x, 16);
+        Aes128 a;
+        a.setkey(k, hardware);
+        a.block(x, true);
+        check((name + "encrypt " + t.k).c_str(), hex(x, 16), t.c);
+        a.block(x, false);
+        check((name + "decrypt " + t.k).c_str(), hex(x, 16), t.p);
+      }
+      uint8_t k[16], x[64];
+      unhex(ecb_key, k, 16);
+      unhex(ecb_plain, x, 64);
+      Aes128 a;
+      a.setkey(k, hardware);
+      a.layer(x, true);
+      check((name + "layer encrypt").c_str(), hex(x, 64), ecb_cipher);
+      a.layer(x, false);
+      check((name + "layer decrypt").c_str(), hex(x, 64), ecb_plain);
+
+      // Random keys and blocks: decryption inverts encryption, the layer is four independent words, a key
+      // set again replaces the one before, and what the destructor leaves does not depend on the key.
+      alignas(Aes128) static uint8_t room[2][sizeof(Aes128)];
+      for (int t = 0; t < 200; t++) {
+        uint8_t key[2][16], p[64], c[64], z[64];
+        randbytes(&key[0][0], sizeof key);
+        randbytes(p, sizeof p);
+        Aes128 *r[2] = { new (room[0]) Aes128, new (room[1]) Aes128 };
+        r[0]->setkey(key[1], hardware);
+        r[0]->setkey(key[0], hardware);
+        r[1]->setkey(key[1], hardware);
+        memcpy(c, p, 64);
+        r[0]->layer(c, true);
+        memcpy(z, p, 64);
+        for (int w = 0; w < 4; w++) r[0]->block(z + 16 * w, true);
+        if (memcmp(c, z, 64)) { printf("FAIL: %slayer differs from four single words\n", name.c_str()); fails++; }
+        memcpy(z, c, 64);
+        r[0]->layer(z, false);
+        if (memcmp(z, p, 64)) { printf("FAIL: %slayer decrypt is not the inverse\n", name.c_str()); fails++; }
+        memcpy(z, p, 64);
+        z[16 * (t % 4) + t % 16] ^= (uint8_t)(1 << (t % 8));
+        r[0]->layer(z, true);
+        for (int w = 0; w < 4; w++)
+          if ((memcmp(c + 16 * w, z + 16 * w, 16) != 0) != (w == t % 4)) { printf("FAIL: %swords not independent\n", name.c_str()); fails++; }
+        memcpy(z, p, 64);
+        r[1]->layer(z, true);
+        if (!memcmp(c, z, 64)) { printf("FAIL: %sthe key has no effect\n", name.c_str()); fails++; }
+        const bool differ = memcmp(room[0], room[1], sizeof room[0]) != 0;
+        r[0]->~Aes128();
+        r[1]->~Aes128();
+        if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { printf("FAIL: %sround keys are left behind by the destructor\n", name.c_str()); fails++; }
+      }
+    }
+
+    // The two implementations give the same bytes, for random keys and blocks.
+    if (hw) {
+      for (int t = 0; t < 1000; t++) {
+        uint8_t key[16], x[64], y[64];
+        randbytes(key, sizeof key);
+        randbytes(x, sizeof x);
+        memcpy(y, x, 64);
+        Aes128 portable, hardware;
+        portable.setkey(key, false);
+        hardware.setkey(key, true);
+        portable.layer(x, true);
+        hardware.layer(y, true);
+        if (memcmp(x, y, 64)) { puts("FAIL: aes: portable and CPU instructions encrypt differently"); fails++; break; }
+        randbytes(x, sizeof x);
+        memcpy(y, x, 64);
+        portable.layer(x, false);
+        hardware.layer(y, false);
+        if (memcmp(x, y, 64)) { puts("FAIL: aes: portable and CPU instructions decrypt differently"); fails++; break; }
+      }
+    } else {
+      puts("skipped: AES portable code against the AES instructions of the CPU (the build or the CPU has none)");
+    }
+
+    uint8_t key[16];
+    randbytes(key, sizeof key);
+    Aes128 portable, chosen;
+    portable.setkey(key, false);
+    chosen.setkey(key);
+    printf("info: AES-128, one pass over data in memory: portable code %.0f MB/s", aes_speed(portable));
+    if (hw) printf(", the AES instructions of the CPU %.0f MB/s (what the program uses here)\n", aes_speed(chosen));
+    else puts(" (what the program uses here: the build or the CPU has no AES instructions)");
   }
 
   // One block through the core with a fixed key and salt: pins the whitening and the DES layers.
@@ -544,8 +720,8 @@ int main()
     Buf msg(300);
     randbytes(msg.data(), msg.size());
     Buf f1 = msg, f2 = msg;
-    seal(f1, ki, DEFAULT_KDF);
-    seal(f2, ki, DEFAULT_KDF);
+    seal(f1, ki, FORMAT_520, KEYFILE_KDF);
+    seal(f2, ki, FORMAT_520, KEYFILE_KDF);
     size_t want = HDR_LEN + 256 * (msg.size() / 256 + 1) + TAG_LEN;
     if (f1.size() != want || memcmp(f1.data(), MAGIC, 4) != 0 || f1[7] != 0) { puts("FAIL: container format"); fails++; }
     if (!memcmp(&f1[8], &f2[8], SALT_LEN)) { puts("FAIL: salt repeated"); fails++; }
@@ -571,7 +747,7 @@ int main()
     randbytes(msg.data(), msg.size());
     Buf f = msg;
     KdfParams small = { 10, 1, 1, KDF_ARGON2ID };
-    seal(f, ki, small);
+    seal(f, ki, FORMAT_520, small);
     if (f[4] != 10 || f[5] != 1 || f[6] != 1 || f[7] != 0) { puts("FAIL: KDF parameters not in header"); fails++; }
     unseal(f, ki);
     if (f != msg) { puts("FAIL: phrase seal/unseal round trip"); fails++; }
@@ -580,7 +756,7 @@ int main()
     // other variant, or to an unknown one) is error 13 and never a decryption.
     Buf fi = msg;
     KdfParams small_i = { 10, 3, 1, KDF_ARGON2I };
-    seal(fi, ki, small_i);
+    seal(fi, ki, FORMAT_520, small_i);
     if (fi[4] != 10 || fi[5] != 3 || fi[6] != 1 || fi[7] != 1) { puts("FAIL: Argon2i parameters not in header"); fails++; }
     Buf tampered = fi;
     for (uint8_t v : { (uint8_t)0, (uint8_t)2 }) {
@@ -624,9 +800,9 @@ int main()
     Buf msg(300);
     randbytes(msg.data(), msg.size());
     Buf f = msg;
-    if (exit_code([&] { seal(f, ki, DEFAULT_KDF); }) != 16 || f != msg) { puts("FAIL: seal with a weak key is not error 16 with the data untouched"); fails++; }
+    if (exit_code([&] { seal(f, ki, FORMAT_520, KEYFILE_KDF); }) != 16 || f != msg) { puts("FAIL: seal with a weak key is not error 16 with the data untouched"); fails++; }
     ki.allow_weak = true;
-    seal(f, ki, DEFAULT_KDF);
+    seal(f, ki, FORMAT_520, KEYFILE_KDF);
     ki.allow_weak = false;
     unseal(f, ki);
     if (f != msg) { puts("FAIL: weak key round trip"); fails++; }
@@ -639,6 +815,65 @@ int main()
     memcpy(ki.key, key, sizeof ki.key);
     if (exit_code([&] { unseal(junk, ki); }) != 13) { puts("FAIL: unseal of garbage does not throw ExitError 13"); fails++; }
     if (exit_code([] { errorexit(14); }) != 14) { puts("FAIL: errorexit does not throw its code"); fails++; }
+  }
+
+  // The two formats: what the container of each looks like, and which magic is which.
+  {
+    const FormatInfo &d = format_info(FORMAT_520), &a = format_info(FORMAT_530);
+    bool ok = d.block_len == 256 && d.iv_len == 256 && d.hdr_len == 280 && !memcmp(d.magic, "SD\x05\x20", 4) && !strcmp(d.name, "SillyDES 5.2.0")
+           && a.block_len == 64 && a.iv_len == 64 && a.hdr_len == 88 && !memcmp(a.magic, "SD\x05\x30", 4) && !strcmp(a.name, "SillyDES 5.3.0")
+           && d.iv_len <= MAX_IV_LEN && a.iv_len <= MAX_IV_LEN && d.hdr_len == HDR_LEN && !memcmp(d.magic, MAGIC, 4);
+    Format f = FORMAT_530, g = FORMAT_520;
+    ok = ok && format_of_magic((const uint8_t *)"SD\x05\x20", &f) && f == FORMAT_520 && format_of_magic((const uint8_t *)"SD\x05\x30", &g) && g == FORMAT_530;
+    for (const char *other : { "SD\x05\x10", "SD\x05\x40", "SD\x05\x21", "SD\x06\x20", "sD\x05\x20", "S\x05\x20" "D", "\0\0\0" })
+      ok = ok && !format_of_magic((const uint8_t *)other, &f);
+    if (!ok) { puts("FAIL: the two formats and their magics"); fails++; }
+  }
+
+  // seal writes the format it is told and unseal takes the format from the magic. Error 13, with nothing
+  // decrypted: a magic of no format, the magic of the other format on a container, a container cut
+  // short, and a container whose format is not the one that the tag lines of its e-mail text named.
+  {
+    KeyInput ki;
+    memcpy(ki.key, key, sizeof ki.key);
+    Buf msg(300);
+    randbytes(msg.data(), msg.size());
+    Buf sealed = msg;
+    seal(sealed, ki, FORMAT_520, KEYFILE_KDF);
+    const Format tag520 = FORMAT_520, tag530 = FORMAT_530;
+    Buf t = sealed;
+    unseal(t, ki, &tag520);
+    if (t != msg) { puts("FAIL: unseal of a container whose tag lines named its format"); fails++; }
+    t = sealed;
+    if (exit_code([&] { unseal(t, ki, &tag530); }) != 13 || t != sealed) { puts("FAIL: a 5.2.0 container under 5.3.0 tag lines is not error 13"); fails++; }
+    for (int at = 0; at < 4; at++)
+      for (int flip : { 0x01, 0x10, 0x20, 0x30, 0x80 }) {
+        t = sealed;
+        t[at] ^= (uint8_t)flip;  // 0x10 at byte 3 makes the magic of format 5.3.0, 0x30 that of 5.1.0
+        if (exit_code([&] { unseal(t, ki); }) != 13 || memcmp(&t[4], &sealed[4], sealed.size() - 4) != 0) { printf("FAIL: magic byte %d changed by %02x is not error 13\n", at, flip); fails++; }
+      }
+    for (size_t n : { (size_t)0, (size_t)3, (size_t)4, (size_t)HDR_LEN, (size_t)(HDR_LEN + TAG_LEN), sealed.size() - 1, sealed.size() - 256 }) {
+      t.assign(sealed.begin(), sealed.begin() + n);
+      if (exit_code([&] { unseal(t, ki); }) != 13) { printf("FAIL: a container cut to %zu bytes is not error 13\n", n); fails++; }
+    }
+    // The 5.3.0 magic on bytes of the size of a 5.3.0 container, under either kind of tag line.
+    Buf other(88 + 64 + TAG_LEN, 0x42);
+    memcpy(other.data(), MAGIC_530, 4);
+    other[4] = 21; other[5] = 1; other[6] = 4; other[7] = 0;
+    for (const Format *tagged : { (const Format *)nullptr, &tag520, &tag530 }) {
+      t = other;
+      if (exit_code([&] { unseal(t, ki, tagged); }) != 13 || t != other) { puts("FAIL: bytes under the 5.3.0 magic are not error 13"); fails++; }
+    }
+  }
+
+  // Format 5.3.0 has no cipher in this program: sealing in it is error 4, before the data is touched.
+  {
+    KeyInput ki;
+    memcpy(ki.key, key, sizeof ki.key);
+    Buf msg(300);
+    randbytes(msg.data(), msg.size());
+    Buf f = msg;
+    if (exit_code([&] { seal(f, ki, FORMAT_530, KEYFILE_KDF); }) != 4 || f != msg) { puts("FAIL: seal in format 5.3.0 is not error 4 with the data untouched"); fails++; }
   }
 
   // ct_equal: a difference at any place, in any bit, is seen; equal is equal; nothing is equal to nothing.
@@ -742,11 +977,11 @@ int main()
   // E-mail text is written with LF only, the same bytes on every system, and is read back with
   // any line ending, with a byte order mark, as UTF-16 and inside a message.
   {
-    check("armor known answer", [] { Buf a = high2low(Buf{ 'S', 'i', 'l', 'l', 'y', 'D', 'E', 'S' }); return std::string(a.begin(), a.end()); }().c_str(),
+    check("armor known answer", [] { Buf a = high2low(Buf{ 'S', 'i', 'l', 'l', 'y', 'D', 'E', 'S' }, FORMAT_520); return std::string(a.begin(), a.end()); }().c_str(),
           "\n*BEGIN " FORMAT_NAME " message, valid char: 12\n\nIqZgP7Z4FJDz\n\n*END " FORMAT_NAME " message, CRC: -2065946841\n\n");
     Buf msg;
     for (int i = 0; i < 100; i++) msg.push_back((uint8_t)(i * 37 + 11));
-    const Buf arm = high2low(msg);
+    const Buf arm = high2low(msg, FORMAT_520);
     const std::string lf(arm.begin(), arm.end());
     check("armor of three lines", lf,
           "\n*BEGIN " FORMAT_NAME " message, valid char: 135\n\n2n1JSdz4uEsnK7qWlykFBZi0dQfj53ZSUuXBwVQwMMOfoDIODqG9fhDs7I9b\n"
@@ -757,11 +992,13 @@ int main()
                                      "Subject: a message\r\n\r\nSee below.\r\n" + crlf + "-- \r\nsent from somewhere\r\n" };
     for (size_t i = 0; i < sizeof variants / sizeof variants[0]; i++) {
       Buf out;
-      int rc = exit_code([&] { out = low2high(Buf(variants[i].begin(), variants[i].end()), "test"); });
-      if (rc != -1 || out != msg) { printf("FAIL: e-mail text variant %zu (error %d)\n", i, rc); fails++; }
+      Format named = FORMAT_530;
+      int rc = exit_code([&] { out = low2high(Buf(variants[i].begin(), variants[i].end()), "test", &named); });
+      if (rc != -1 || out != msg || named != FORMAT_520) { printf("FAIL: e-mail text variant %zu (error %d)\n", i, rc); fails++; }
     }
     const std::string old = replace_all(lf, FORMAT_NAME, "SillyDES 5.1.0");
-    if (exit_code([&] { low2high(Buf(old.begin(), old.end()), "test"); }) != 8) { puts("FAIL: e-mail text of another format accepted"); fails++; }
+    Format named = FORMAT_520;
+    if (exit_code([&] { low2high(Buf(old.begin(), old.end()), "test", &named); }) != 8) { puts("FAIL: e-mail text of another format accepted"); fails++; }
 
     // The counts are 64-bit numbers on every system (unsigned long and long are 32 bits on Windows):
     // a count of 2^32 + n is not n, a count too large for 64 bits is only damage, and so is a CRC
@@ -773,7 +1010,37 @@ int main()
     };
     for (const auto &d : damaged) {
       const std::string t = replace_all(lf, d.from, d.to);
-      if (t == lf || exit_code([&] { low2high(Buf(t.begin(), t.end()), "test"); }) != d.want) { printf("FAIL: e-mail text with a %s\n", d.name); fails++; }
+      if (t == lf || exit_code([&] { low2high(Buf(t.begin(), t.end()), "test", &named); }) != d.want) { printf("FAIL: e-mail text with a %s\n", d.name); fails++; }
+    }
+  }
+
+  // E-mail text of either format: the tag lines name the format that high2low is given, low2high reads
+  // both and says which it was, the first BEGIN line decides, and an END line of the other format is no
+  // END line (error 11).
+  {
+    Buf msg;
+    for (int i = 0; i < 100; i++) msg.push_back((uint8_t)(i * 37 + 11));
+    const Buf a520 = high2low(msg, FORMAT_520), a530 = high2low(msg, FORMAT_530);
+    const std::string t520(a520.begin(), a520.end()), t530(a530.begin(), a530.end());
+    const std::string begin530 = "\n*BEGIN SillyDES 5.3.0 message, valid char: 135\n\n2n1JSdz4";
+    if (t530 == t520 || t530 != replace_all(t520, "SillyDES 5.2.0", "SillyDES 5.3.0") || t530.compare(0, begin530.size(), begin530) != 0 ||
+        t530.find("\n\n*END SillyDES 5.3.0 message, CRC: -499477409\n\n") == std::string::npos || t530.find("5.2.0") != std::string::npos)
+      { puts("FAIL: e-mail text of format 5.3.0"); fails++; }
+    const std::string end520 = "*END SillyDES 5.2.0 message", end530 = "*END SillyDES 5.3.0 message";
+    const struct { const char *name; std::string text; int want; Format named; } cases[] = {
+      { "5.2.0", t520, -1, FORMAT_520 },
+      { "5.3.0", t530, -1, FORMAT_530 },
+      { "5.3.0 with CR LF inside a message", "Subject: a message\r\n\r\n" + replace_all(t530, "\n", "\r\n") + "-- \r\n", -1, FORMAT_530 },
+      { "5.2.0 followed by 5.3.0", t520 + t530, -1, FORMAT_520 },
+      { "5.3.0 followed by 5.2.0", t530 + t520, -1, FORMAT_530 },
+      { "5.2.0 with the END line of 5.3.0", replace_all(t520, end520, end530), 11, FORMAT_520 },
+      { "5.3.0 with the END line of 5.2.0", replace_all(t530, end530, end520), 11, FORMAT_530 },
+    };
+    for (const auto &c : cases) {
+      Buf out;
+      Format named = c.named == FORMAT_520 ? FORMAT_530 : FORMAT_520;
+      int rc = exit_code([&] { out = low2high(Buf(c.text.begin(), c.text.end()), "test", &named); });
+      if (rc != c.want || named != c.named || (rc == -1 && out != msg)) { printf("FAIL: e-mail text: %s (error %d)\n", c.name, rc); fails++; }
     }
   }
 
@@ -1036,9 +1303,10 @@ int main()
   }
 
   if (fails) return 1;
-  puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; core block known answer; "
+  puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES, AES-128 and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; "
+       "AES portable code and CPU instructions agree; core block known answer; "
        "cipher round trips; whitening, salt, tweak and key-bit dependence; "
-       "avalanche both ways; identical keys give distinct layers; fresh salt and IV per container; "
+       "avalanche both ways; identical keys give distinct layers; fresh salt and IV per container; the two formats, their magics and their e-mail text; "
        "errors as exceptions; key file parser; secret buffers; "
        "key files and e-mail text in other line endings and encodings; normalisation; phrase canonical form; Unicode tables");
   return 0;
