@@ -64,7 +64,6 @@ namespace {
 using namespace mix;
 
 const int BITS = 128, MAXL = 10;
-const double LN2 = 0.6931471805599453;
 int failures = 0;
 
 void check(bool ok, const char *what)
@@ -86,12 +85,6 @@ double log2_sum(double a, double b)   // log2(2^a + 2^b)
 {
   if (a < b) std::swap(a, b);
   return b == -HUGE_VAL ? a : a + std::log2(1 + std::exp2(b - a));
-}
-
-// log2 of the texts that give 2^lp pairs, in structures of 2^size texts.
-double texts_for(double lp, double size)
-{
-  return (lp + 1) / 2 <= size ? (lp + 1) / 2 : lp + 1 - size;
 }
 
 // ---- The transition counts against a count over all difference values ----
@@ -178,65 +171,12 @@ Data distinguish(const Chain &c, int layers, int k, bool decrypt)
 
 // ---- Key recovery through the first layer ----
 
-struct First { bool found; double texts, listed, work, share; int set; };
-
-// One word differs at the input of the first layer. The pieces in which its output differs are the set S;
-// the chain goes on from the words that these pieces reach.
-First first_layer(const Chain &c, int layers)
+First first_layer_checked(const Chain &c, int layers)
 {
-  First best = { false, HUGE_VAL, 0, 0, 0, 0 };
-  if (c.P == 1) return best;
-  const int P = c.P, sets = 1 << P, full = sets - 1;
-  const Big h1 = Big::pow2(c.word_bits / P) - Big(1);
-  const Rows rows = rows_after(c.kind, 0);
-  std::vector<Dist> after((size_t)sets);
-  std::vector<Big> weight((size_t)sets);   // the outputs that differ exactly in the pieces of S: (h - 1)^|S| of N - 1
-  for (int S = 1; S < sets; S++) {
-    int A = 0, n = 0;
-    for (int p = 0; p < P; p++) n += S >> p & 1;
-    for (int w = 0; w < 4; w++)
-      for (int p = 0; p < P; p++)
-        if (rows[(size_t)(P * w + p)] & (uint32_t)S) A |= 1 << w;   // word 0 holds the pieces 0 .. P - 1
-    Dist d = c.start(A);
-    for (int l = 1; l + 1 < layers; l++) c.advance(d, l);
-    after[(size_t)S] = d;
-    weight[(size_t)S] = h1.pow(n);
-  }
-  const Dist whole = c.run(1, layers);
-  const Big den = after[1].den;
-  const double log_b = log2_ratio(c.N1 - weight[(size_t)full], c.N1);   // a pair shares a piece: all outputs but those that differ in every piece
   bool adds_up = true;
-  for (int B = 1; B < 16; B++) {
-    Big all, shared;
-    for (int S = 1; S < sets; S++) all = all + weight[(size_t)S] * after[(size_t)S].num[B];
-    adds_up = adds_up && all * whole.den == whole.num[B] * c.N1 * den;
-    if (all.zero()) continue;
-    for (int S = 1; S < full; S++) shared = shared + weight[(size_t)S] * after[(size_t)S].num[B];
-    // r = shared / all; rho = r / b - 1, from the exact difference shared - b * all.
-    const Big excess = shared * c.N1 - (c.N1 - weight[(size_t)full]) * all;
-    if (excess.zero() || excess.neg) continue;
-    const double r = std::exp2(log2_ratio(shared, all));
-    const double log_rho = excess.log2() - c.N1.log2() - all.log2() - log_b;
-    double log_g;   // log2 of (1 + rho) ln(1 + rho) - rho
-    if (log_rho < -20) log_g = 2 * log_rho - 1;
-    else {
-      const double rho = std::exp2(log_rho);
-      log_g = std::log2((1 + rho) * std::log1p(rho) - rho);
-    }
-    const double listed = std::log2(256 * LN2) - log_b - log_g;
-    const double pairs = listed - log2_ratio(all, c.N1 * den);
-    const double texts = texts_for(pairs, c.word_bits);
-    if (texts < best.texts) {
-      best.found = true;
-      best.texts = texts;
-      best.listed = listed;
-      best.share = r;
-      best.set = B;
-      best.work = 257 + std::log2(std::exp2(listed) * (1 - r) + 1);
-    }
-  }
+  const First f = first_layer(c, layers, 256, &adds_up);
   check(adds_up, "the first-layer figures do not add up to the chain");
-  return best;
+  return f;
 }
 
 // ---- Key recovery through the last layer ----
@@ -357,7 +297,7 @@ double table(Kind k, double first_texts[MAXL + 1])
          "piece of the output of the first layer under the right guess.\n", last_layer_guess(k));
   printf("layers   first: texts  listed pairs  share   AES calls   ciphertext words that differ      last: texts   AES calls\n");
   for (int L = 3; L <= MAXL; L++) {
-    const First f = first_layer(c, L);
+    const First f = first_layer_checked(c, L);
     const Last l = last_layer(c, L);
     printf("  %2d   ", L);
     if (f.found) printf("    %6.1f      %6.1f     %7.1e   %6.1f     %-4s                      ", f.texts, f.listed, f.share, f.work, words(f.set, a));

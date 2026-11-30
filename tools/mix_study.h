@@ -307,6 +307,89 @@ struct Chain {
 inline double log2_ratio(const Big &a, const Big &b) { return a.log2() - b.log2(); }
 inline double probability(const Dist &d, int A) { return d.num[A].zero() ? 0.0 : std::exp2(log2_ratio(d.num[A], d.den)); }
 
+// ---- Key recovery through the first layer ----
+//
+// One word differs at the input of the first layer. A guess of the layer cipher's key and of the whitening word
+// of that word gives the output of the word for every text, and with it the pieces in which two texts agree
+// there. The pairs that show a given set of differing ciphertext words are listed without a key. Under the
+// right guess a share r of them agree in a piece, under a wrong guess the share b that any pair has. The listed
+// pairs M that tell the right guess from 2^guess_bits wrong ones: M (r ln(r/b) - r + b) = guess_bits ln 2, from
+// the tail of the Poisson distribution. Of the 15 sets, the one that needs the fewest texts is returned, or the
+// set only_set when that is given.
+
+const double LN2 = 0.6931471805599453;
+
+// log2 of the texts that give 2^log_pairs pairs, in structures of 2^size texts.
+inline double texts_for(double log_pairs, double size)
+{
+  return (log_pairs + 1) / 2 <= size ? (log_pairs + 1) / 2 : log_pairs + 1 - size;
+}
+
+struct First {
+  bool found;
+  double texts, listed, work;   // log2: chosen texts, listed pairs, calls of the layer cipher (two for a pair, M (1 - r) + 1 pairs for a wrong guess)
+  double share, any, event;     // r; b; log2 of the probability that a pair of a structure shows the set
+  int set;                      // the ciphertext words that differ
+};
+
+inline First first_layer(const Chain &c, int layers, double guess_bits, bool *adds_up, int only_set = 0)
+{
+  First best = { false, HUGE_VAL, 0, 0, 0, 0, 0, 0 };
+  *adds_up = true;
+  if (c.P == 1) return best;   // the XOR word mix moves whole words: no piece to agree in
+  const int P = c.P, sets = 1 << P, full = sets - 1;
+  const Big h1 = Big::pow2(c.word_bits / P) - Big(1);
+  const Rows rows = rows_after(c.kind, 0);
+  std::vector<Dist> after((size_t)sets);
+  std::vector<Big> weight((size_t)sets);   // the outputs that differ exactly in the pieces of S: (h - 1)^|S| of N - 1
+  for (int S = 1; S < sets; S++) {
+    int A = 0, n = 0;
+    for (int p = 0; p < P; p++) n += S >> p & 1;
+    for (int w = 0; w < 4; w++)
+      for (int p = 0; p < P; p++)
+        if (rows[(size_t)(P * w + p)] & (uint32_t)S) A |= 1 << w;   // word 0 holds the pieces 0 .. P - 1
+    Dist d = c.start(A);
+    for (int l = 1; l + 1 < layers; l++) c.advance(d, l);
+    after[(size_t)S] = d;
+    weight[(size_t)S] = h1.pow(n);
+  }
+  const Dist whole = c.run(1, layers);
+  const Big den = after[1].den;
+  const double log_b = log2_ratio(c.N1 - weight[(size_t)full], c.N1);   // all outputs but those that differ in every piece
+  for (int B = 1; B < 16; B++) {
+    Big all, shared;
+    for (int S = 1; S < sets; S++) all = all + weight[(size_t)S] * after[(size_t)S].num[B];
+    *adds_up = *adds_up && all * whole.den == whole.num[B] * c.N1 * den;
+    if (all.zero() || (only_set && B != only_set)) continue;
+    for (int S = 1; S < full; S++) shared = shared + weight[(size_t)S] * after[(size_t)S].num[B];
+    // r = shared / all; rho = r / b - 1, from the exact difference shared - b * all.
+    const Big excess = shared * c.N1 - (c.N1 - weight[(size_t)full]) * all;
+    if (excess.zero() || excess.neg) continue;
+    const double r = std::exp2(log2_ratio(shared, all));
+    const double log_rho = excess.log2() - c.N1.log2() - all.log2() - log_b;
+    double log_g;   // log2 of (1 + rho) ln(1 + rho) - rho
+    if (log_rho < -20) log_g = 2 * log_rho - 1;
+    else {
+      const double rho = std::exp2(log_rho);
+      log_g = std::log2((1 + rho) * std::log1p(rho) - rho);
+    }
+    const double listed = std::log2(guess_bits * LN2) - log_b - log_g;
+    const double event = log2_ratio(all, c.N1 * den);
+    const double texts = texts_for(listed - event, c.word_bits);
+    if (texts < best.texts) {
+      best.found = true;
+      best.texts = texts;
+      best.listed = listed;
+      best.share = r;
+      best.any = std::exp2(log_b);
+      best.event = event;
+      best.set = B;
+      best.work = guess_bits + 1 + std::log2(std::exp2(listed) * (1 - r) + 1);
+    }
+  }
+  return best;
+}
+
 // ---- Linear relations between the four word differences of two texts ----
 //
 // A relation is a set c of words, written as a vector of GF(2)^4: the differences of the words of c XOR
