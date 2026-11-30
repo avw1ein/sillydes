@@ -151,6 +151,15 @@ if(SILLYDES_ANALYSIS_TOOLS)
     DEPENDS core_structure core_model core_scale
     COMMENT "Checking the structure of the cipher core (ANALYSIS.md section 6.2)"
     VERBATIM)
+
+  # The design study for format 5.3.0: three keyless mixings on a block of four AES words, for 2 to 10
+  # layers. The words are random permutations; no AES is needed. Not part of check_analysis.
+  add_executable(mix_chain EXCLUDE_FROM_ALL tools/mix_chain.cpp tools/mix_study.h)
+  add_custom_target(check_design
+    COMMAND mix_chain
+    DEPENDS mix_chain
+    COMMENT "Design study for format 5.3.0: the mixings between the AES layers"
+    VERBATIM)
 endif()
 
 if(SILLYDES_GUESS_COST)
