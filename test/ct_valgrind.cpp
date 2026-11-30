@@ -9,8 +9,10 @@
 //
 // Run alone the program only exercises the same code and prints ok.
 //
-// In scope: the key schedule and the layer of DES, SHA-512, HMAC, BLAKE2b, the MAC compare, the hex
-// decoding of key files, key derivation from a key file, the cipher in CBC mode, padding.
+// In scope: the key schedule and the layer of DES and of AES-128 (the portable code, and the glue
+// around the AES instructions of the CPU where the build and the CPU have them), SHA-512, HMAC,
+// BLAKE2b, the MAC compare, the hex decoding of key files, key derivation from a key file, the cipher
+// in CBC mode, padding.
 // Out of scope, by design (STRUCTURE.md section 12): Argon2id in phrase mode (data-dependent addressing),
 // the normalisation of a phrase, and what runs after authentication (unpad256 branches on the
 // length, which is public).
@@ -22,6 +24,7 @@
 #include <cstring>
 #include <valgrind/memcheck.h>
 
+#include "aes.h"
 #include "blake2b.h"
 #include "common.h"
 #include "container.h"
@@ -79,6 +82,35 @@ int main(int argc, char **argv)
     secret(one, sizeof one);
     d.block(one, true);
     declassify(one, sizeof one);
+  }
+
+  // AES-128: a secret key through the key schedule, then secret data through the layer, both directions.
+  // The portable code is the one that has to be free of secret branches and addresses; the code for the
+  // AES instructions has none to begin with and is run where the build and the CPU have it. The key and
+  // the block are those of FIPS 197 appendix C.1, so the answer is known.
+  for (int hardware = 0; hardware < (Aes128::hardware_available() ? 2 : 1); hardware++) {
+    uint8_t key[16], data[64], copy[64];
+    for (int i = 0; i < 16; i++) key[i] = (uint8_t)i;
+    for (int i = 0; i < 64; i++) data[i] = (uint8_t)(0x11 * (i % 16));
+    static const uint8_t answer[16] = { 0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30, 0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a };
+    secret(key, sizeof key);
+    Aes128 a;
+    a.setkey(key, hardware == 1);
+    memcpy(copy, data, sizeof copy);
+    secret(copy, sizeof copy);
+    a.layer(copy, true);
+    declassify(copy, sizeof copy);
+    for (int w = 0; w < 4; w++) expect(memcmp(copy + 16 * w, answer, 16) == 0, hardware ? "AES layer, CPU instructions" : "AES layer, portable");
+    secret(copy, sizeof copy);
+    a.layer(copy, false);
+    declassify(copy, sizeof copy);
+    expect(memcmp(copy, data, sizeof copy) == 0, hardware ? "AES layer back, CPU instructions" : "AES layer back, portable");
+    uint8_t one[16];
+    memcpy(one, data, sizeof one);
+    secret(one, sizeof one);
+    a.block(one, true);
+    declassify(one, sizeof one);
+    expect(memcmp(one, answer, 16) == 0, "AES single word");
   }
 
   // SHA-512, HMAC and BLAKE2b over secret input; HMAC with a secret key.
@@ -232,6 +264,6 @@ int main(int argc, char **argv)
   }
 
   if (fails) return 1;
-  puts("ok: no branch or address depends on a secret in DES, SHA-512, HMAC, BLAKE2b, ct_equal, the hex decoder, key derivation (key file, and a phrase through Argon2i), the cipher and seal");
+  puts("ok: no branch or address depends on a secret in DES, AES-128, SHA-512, HMAC, BLAKE2b, ct_equal, the hex decoder, key derivation (key file, and a phrase through Argon2i), the cipher and seal");
   return 0;
 }

@@ -16,6 +16,7 @@ on:
   push:
     paths:
       - 'src/des*'
+      - 'src/aes*'
       - 'src/sha512.*'
       - 'src/blake2b.*'
       - 'src/common.*'
@@ -30,6 +31,7 @@ on:
   pull_request:
     paths:
       - 'src/des*'
+      - 'src/aes*'
       - 'src/sha512.*'
       - 'src/blake2b.*'
       - 'src/common.*'
