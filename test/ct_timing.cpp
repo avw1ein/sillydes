@@ -6,9 +6,10 @@
 // two distributions are the same, and |t| stays small however long one measures; a leak shows as a
 // |t| that grows with the number of measurements.
 //
-// Classes: differences of a MAC at its first byte and at its last (the compare and a whole unseal),
-// digits against non-digits (the hex decoder), fixed against random data (DES, HMAC), a zero key
-// against a random one (the key schedule). The program exits 1 if some test has |t| above 10 in
+// Classes: differences of a MAC at its first byte and at its last (the compare and a whole unseal in
+// either format), digits against non-digits (the hex decoder), fixed against random data (DES,
+// AES-128, the core of format 5.3.0, HMAC), a zero key against a random one (the key schedules and the
+// key derivation of format 5.3.0). The program exits 1 if some test has |t| above 10 in
 // every one of 3 rounds: noise on a shared machine passes in some round, a leak does not.
 //
 // Not a proof, and not a replacement for test/ct_valgrind.cpp, which sees every branch but not what
@@ -22,14 +23,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <random>
 #include <vector>
 
+#include "aes.h"
 #include "common.h"
 #include "container.h"
 #include "des.h"
 #include "keys.h"
 #include "sha512.h"
+#include "sillyaes_cipher.h"
 #include "test_os.h"
 
 namespace {
@@ -176,6 +180,65 @@ int main(int argc, char **argv)
     }, 2000 * scale);
   }
 
+  // AES-128, as DES above: the key schedule of a zero key or a random key, the layer on zero data or
+  // random data, both directions. The portable code, and the code for the AES instructions of the CPU
+  // where the build and the CPU have them.
+  for (int hardware = 0; hardware < (Aes128::hardware_available() ? 2 : 1); hardware++) {
+    const bool hw = hardware == 1;
+    const int repeat = hw ? 400 : 20;
+    uint8_t zero[16] = {}, rnd[16], key[16];
+    random_bytes(rnd, 16);
+    Aes128 a;
+    check(hw ? "Aes128::setkey CPU, zero or random key" : "Aes128::setkey portable, zero or random key", [&](int cls) { memcpy(key, cls ? rnd : zero, 16); }, [&] {
+      for (int i = 0; i < 20; i++) a.setkey(key, hw);
+    }, 2000 * scale);
+    a.setkey(rnd, hw);
+    std::vector<uint8_t> zdata(64, 0), rdata(64), input(64), work(64);
+    random_bytes(rdata.data(), 64);
+    check(hw ? "Aes128::layer CPU, zero or random data" : "Aes128::layer portable, zero or random data", [&](int cls) { input = cls ? rdata : zdata; }, [&] {
+      for (int i = 0; i < repeat; i++) {
+        memcpy(work.data(), input.data(), 64);
+        a.layer(work.data(), true);
+        memcpy(work.data(), input.data(), 64);
+        a.layer(work.data(), false);
+      }
+      sink = work[0];
+    }, 2000 * scale);
+  }
+
+  // Format 5.3.0: one block of zeros or of random data through the core, both directions, and the keys
+  // of a zero key file or a random one.
+  {
+    uint8_t aeskey[AES_LAYERS][16], maskkey[64];
+    random_bytes(&aeskey[0][0], sizeof aeskey);
+    random_bytes(maskkey, sizeof maskkey);
+    const SillyAesCipher c(aeskey, maskkey);
+    const int repeat = Aes128::hardware_available() ? 100 : 5;
+    std::vector<uint8_t> zdata(64, 0), rdata(64), input(64), work(64);
+    random_bytes(rdata.data(), 64);
+    check("SillyAesCipher block, zero or random data", [&](int cls) { input = cls ? rdata : zdata; }, [&] {
+      for (int i = 0; i < repeat; i++) {
+        memcpy(work.data(), input.data(), 64);
+        c.encrypt_block(work.data());
+        memcpy(work.data(), input.data(), 64);
+        c.decrypt_block(work.data());
+      }
+      sink = work[0];
+    }, 2000 * scale);
+
+    KeyInput in;
+    in.usephrase = false;
+    uint8_t zkey[NL * 8] = {}, rkey[NL * 8], salt[SALT_LEN];
+    random_bytes(rkey, sizeof rkey);
+    random_bytes(salt, sizeof salt);
+    check("derive_keys_530, zero or random key file", [&](int cls) { memcpy(in.key, cls ? rkey : zkey, sizeof in.key); }, [&] {
+      for (int i = 0; i < 5; i++) {
+        const KeyMaterial530 km = derive_keys_530(in, salt, KEYFILE_KDF);
+        sink = km.lenmask;
+      }
+    }, 2000 * scale);
+  }
+
   // HMAC-SHA-512: zero or random message, zero or random key.
   {
     uint8_t zkey[64] = {}, rkey[64], key[64], out[64];
@@ -195,18 +258,18 @@ int main(int argc, char **argv)
   }
 
   // Unseal of a container whose tag is wrong in the first or in the last byte: the time to the
-  // error must not say where the tags differ (key file mode, no Argon2id).
-  {
+  // error must not say where the tags differ (key file mode, no Argon2id). In both formats.
+  for (Format format : { FORMAT_520, FORMAT_530 }) {
     KeyInput in;
     in.usephrase = false;
     for (int n = 0; n < NL; n++) random_bytes(in.key[n], 8);
     Buf sealed(300);
     random_bytes(sealed.data(), sealed.size());
-    seal(sealed, in, FORMAT_520, KEYFILE_KDF);
+    seal(sealed, in, format, KEYFILE_KDF);
     Buf d;
     d.reserve(sealed.size());
     intptr_t saved = silence_stderr();  // errorexit reports to stderr
-    check("unseal, tag wrong in first or last byte", [&](int cls) {
+    check(format == FORMAT_520 ? "unseal 5.2.0, tag wrong in first or last byte" : "unseal 5.3.0, tag wrong in first or last byte", [&](int cls) {
       d = sealed;  // the same buffer for both classes; the capacity is already there
       d[cls ? d.size() - 1 : d.size() - TAG_LEN] ^= 0x55;
     }, [&] {

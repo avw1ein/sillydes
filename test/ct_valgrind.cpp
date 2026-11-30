@@ -11,11 +11,11 @@
 //
 // In scope: the key schedule and the layer of DES and of AES-128 (the portable code, and the glue
 // around the AES instructions of the CPU where the build and the CPU have them), SHA-512, HMAC,
-// BLAKE2b, the MAC compare, the hex decoding of key files, key derivation from a key file, the cipher
-// in CBC mode, padding.
+// BLAKE2b, the MAC compare, the hex decoding of key files, and for both formats the key derivation
+// from a key file, the cipher in CBC mode, padding, and seal.
 // Out of scope, by design (STRUCTURE.md section 12): Argon2id in phrase mode (data-dependent addressing),
-// the normalisation of a phrase, and what runs after authentication (unpad256 branches on the
-// length, which is public).
+// the normalisation of a phrase, and what runs after authentication (unpad256 and unpad64 branch on
+// the length, which is public).
 //
 // Plaintext and keys are marked undefined; whatever is meant to be public, a ciphertext, a tag, the
 // outcome of a comparison, is declassified before the program looks at it.
@@ -31,6 +31,7 @@
 #include "des.h"
 #include "keys.h"
 #include "sha512.h"
+#include "sillyaes_cipher.h"
 #include "sillydes_cipher.h"
 
 static int fails;
@@ -223,6 +224,61 @@ int main(int argc, char **argv)
     (void)keycopy;
   }
 
+  // The same for format 5.3.0: a secret key file through its key derivation, the whitening and the AES
+  // round keys made of the result, then plaintext and padding through the cipher, and what unseal does
+  // with the ciphertext. One block through the core on its own and the quarter shuffle, with secret data.
+  {
+    KeyInput in;
+    in.usephrase = false;
+    for (int n = 0; n < NL; n++) fill(in.key[n], 8, (uint8_t)(13 * n + 3));
+    uint8_t salt[SALT_LEN], iv[64];
+    fill(salt, sizeof salt, 23);
+    fill(iv, sizeof iv, 24);
+    secret(in.key, sizeof in.key);
+    KeyMaterial530 km = derive_keys_530(in, salt, KEYFILE_KDF);
+
+    SillyAesCipher c(km.aeskey, km.maskkey);
+    Buf plain(200);
+    fill(plain.data(), plain.size(), 35);
+    Buf data = plain;
+    pad64(data, km.lenmask);  // the length byte is masked with a secret
+    secret(data.data(), data.size());
+    c.cbc_encrypt(data.data(), data.size(), iv);
+    uint8_t tw[64];
+    c.tweak(5, tw);
+    declassify(tw, sizeof tw);
+    declassify(data.data(), data.size());  // a ciphertext is public
+    uint8_t tag[TAG_LEN], again[TAG_LEN];
+    Hmac512(km.mackey, sizeof km.mackey).mac(data.data(), data.size(), tag);
+    declassify(tag, sizeof tag);
+
+    Hmac512(km.mackey, sizeof km.mackey).mac(data.data(), data.size(), again);
+    volatile bool same = ct_equal(tag, again, TAG_LEN);
+    declassify((void *)&same, sizeof same);
+    expect(same, "5.3.0 tag compare");
+    Buf back = data;
+    c.cbc_decrypt(back.data(), back.size(), iv);
+    declassify(back.data(), back.size());
+    declassify(&km.lenmask, 1);
+    unpad64(back, km.lenmask);
+    expect(back == plain, "5.3.0 key file round trip");
+
+    uint8_t block[64], copy[64];
+    fill(block, sizeof block, 36);
+    memcpy(copy, block, sizeof copy);
+    secret(copy, sizeof copy);
+    c.encrypt_block(copy);
+    c.decrypt_block(copy);
+    quarter_shuffle(copy);
+    quarter_shuffle(copy);
+    declassify(copy, sizeof copy);
+    expect(memcmp(copy, block, sizeof copy) == 0, "5.3.0 one block there and back");
+    declassify(in.key, sizeof in.key);
+    declassify(km.aeskey, sizeof km.aeskey);
+    declassify(km.maskkey, sizeof km.maskkey);
+    declassify(km.mackey, sizeof km.mackey);
+  }
+
   // The whole seal with a secret key file and secret plaintext (no Argon2id: key file mode).
   {
     KeyInput in;
@@ -237,6 +293,19 @@ int main(int argc, char **argv)
     declassify(d.data(), d.size());
     declassify(in.key, sizeof in.key);
     expect(d.size() == format_info(FORMAT_520).hdr_len + 1024 + TAG_LEN, "sealed size");
+  }
+  {
+    KeyInput in;
+    in.usephrase = false;
+    for (int n = 0; n < NL; n++) fill(in.key[n], 8, (uint8_t)(7 * n + 4));
+    secret(in.key, sizeof in.key);
+    Buf d(1000);
+    fill(d.data(), d.size(), 45);
+    secret(d.data(), d.size());
+    seal(d, in, FORMAT_530, KEYFILE_KDF);
+    declassify(d.data(), d.size());
+    declassify(in.key, sizeof in.key);
+    expect(d.size() == format_info(FORMAT_530).hdr_len + 1024 + TAG_LEN, "sealed size of format 5.3.0");
   }
 
   // Argon2i in phrase mode (a small table, so that Valgrind stays quick): with a secret phrase no branch and no
@@ -261,9 +330,21 @@ int main(int argc, char **argv)
     declassify(km.mackey, sizeof km.mackey);
     declassify(in.phrase.data(), in.phrase.size());
     expect(memcmp(km.key, want.key, sizeof km.key) == 0 && memcmp(km.mackey, want.mackey, sizeof km.mackey) == 0, "Argon2i key derivation");
+
+    // The keys of format 5.3.0 from the same secret phrase.
+    KeyMaterial530 want530 = derive_keys_530(open, salt, small);
+    secret(in.phrase.data(), in.phrase.size());
+    KeyMaterial530 km530 = derive_keys_530(in, salt, small);
+    declassify(km530.aeskey, sizeof km530.aeskey);
+    declassify(km530.maskkey, sizeof km530.maskkey);
+    declassify(km530.mackey, sizeof km530.mackey);
+    declassify(&km530.lenmask, 1);
+    declassify(in.phrase.data(), in.phrase.size());
+    expect(memcmp(km530.aeskey, want530.aeskey, sizeof km530.aeskey) == 0 && memcmp(km530.maskkey, want530.maskkey, 64) == 0 &&
+           memcmp(km530.mackey, want530.mackey, 64) == 0 && km530.lenmask == want530.lenmask, "Argon2i key derivation of format 5.3.0");
   }
 
   if (fails) return 1;
-  puts("ok: no branch or address depends on a secret in DES, AES-128, SHA-512, HMAC, BLAKE2b, ct_equal, the hex decoder, key derivation (key file, and a phrase through Argon2i), the cipher and seal");
+  puts("ok: no branch or address depends on a secret in DES, AES-128, SHA-512, HMAC, BLAKE2b, ct_equal, the hex decoder, and in both formats key derivation (key file, and a phrase through Argon2i), the cipher and seal");
   return 0;
 }
