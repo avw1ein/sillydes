@@ -21,8 +21,10 @@
 #endif
 #include <windows.h>
 
-#if defined(_M_ARM64) && defined(_MSC_VER)
+#if defined(_MSC_VER)
 #include <intrin.h>
+#elif defined(__x86_64__)
+#include <cpuid.h>
 #endif
 
 #include <aclapi.h>
@@ -395,6 +397,23 @@ void enable_dit() {}
 
 }  // namespace
 
+// x86-64: CPUID leaf 1, ECX bit 25. arm64: the feature bit that Windows keeps.
+bool cpu_has_aes()
+{
+#if defined(_M_X64) && defined(_MSC_VER)
+  int r[4] = {};
+  __cpuid(r, 1);
+  return (r[2] & (1 << 25)) != 0;
+#elif defined(__x86_64__)
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  return __get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 25)) != 0;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+  return IsProcessorFeaturePresent(30) != 0;  // PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE
+#else
+  return false;
+#endif
+}
+
 void harden_process()
 {
   // No dialog boxes: a crash ends the process instead of waiting for a person.
@@ -483,6 +502,18 @@ bool argon2i_requested()
 {
   wchar_t v[2] = {};
   return GetEnvironmentVariableW(L"SILLYDES_ARGON2I", v, 2) == 1 && v[0] == L'1';
+}
+
+bool argon2id_requested()
+{
+  wchar_t v[2] = {};
+  return GetEnvironmentVariableW(L"SILLYDES_ARGON2ID", v, 2) == 1 && v[0] == L'1';
+}
+
+bool des_requested()
+{
+  wchar_t v[2] = {};
+  return GetEnvironmentVariableW(L"SILLYDES_DES", v, 2) == 1 && v[0] == L'1';
 }
 
 bool weak_keys_allowed()

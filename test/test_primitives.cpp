@@ -2,11 +2,15 @@
 // Copyright (c) 1993-1994, 2026 Andy van Wezel
 //
 // Unit tests for the hash primitives, the block cipher and the handling of text from outside.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <new>
 
+#include "aes.h"
+#include "aes_sbox_ct.h"
 #include "armor.h"
 #include "blake2b.h"
 #include "common.h"
@@ -102,6 +106,45 @@ static int circuit_sbox(int s, int x)
     v |= (o[k] & 1) << (3 - k);
   }
   return v;
+}
+
+// The AES S-box from its definition (FIPS 197, section 5.1.1), the reference for the circuits in
+// aes_sbox_ct.h: the inverse in GF(2^8) modulo x^8 + x^4 + x^3 + x + 1, then the affine map.
+static uint8_t gf256_mul(uint8_t a, uint8_t b)
+{
+  uint8_t p = 0;
+  for (int i = 0; i < 8; i++) {
+    if (b & 1) p ^= a;
+    a = (uint8_t)((a << 1) ^ ((a & 0x80) ? 0x1B : 0));
+    b >>= 1;
+  }
+  return p;
+}
+
+static uint8_t fips_aes_sbox(uint8_t x)
+{
+  uint8_t inv = 0;
+  for (int y = 1; y < 256; y++)
+    if (gf256_mul(x, (uint8_t)y) == 1) inv = (uint8_t)y;
+  uint8_t s = 0x63;
+  for (int i = 0; i < 5; i++) s ^= (uint8_t)((inv << i) | (inv >> (8 - i)));
+  return s;
+}
+
+// MB/s of one pass of the AES layer over data in memory, measured for a tenth of a second.
+static double aes_speed(const Aes128 &a)
+{
+  Buf data(1 << 16);
+  randbytes(data.data(), data.size());
+  const auto t0 = std::chrono::steady_clock::now();
+  double seconds = 0;
+  size_t bytes = 0;
+  while (seconds < 0.1) {
+    for (size_t i = 0; i < data.size(); i += 64) a.layer(&data[i], true);
+    bytes += data.size();
+    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  }
+  return (double)bytes / 1e6 / seconds;
 }
 
 static int diffbytes(const uint8_t *a, const uint8_t *b)
@@ -430,6 +473,129 @@ int main()
     z[8 * 13 + 2] ^= 0x10;
     d.layer(z, true);
     if (activewords(y, z) != 1 || !memcmp(y + 8 * 13, z + 8 * 13, 8)) { puts("FAIL: lanes not independent"); fails++; }
+  }
+
+  // AES-128. First the S-box circuits, on every byte, against the S-box computed from its definition
+  // (and that against the two values FIPS 197 names).
+  {
+    if (fips_aes_sbox(0x00) != 0x63 || fips_aes_sbox(0x53) != 0xED) { puts("FAIL: the reference AES S-box"); fails++; }
+    for (int first = 0; first < 256; first += 64) {
+      uint64_t q[8] = {}, back[8];
+      for (int j = 0; j < 64; j++)
+        for (int k = 0; k < 8; k++) q[k] |= (uint64_t)(((first + j) >> k) & 1) << j;
+      aes_sbox(q);
+      memcpy(back, q, sizeof back);
+      aes_inv_sbox(back);
+      for (int j = 0; j < 64; j++) {
+        int got = 0, inv = 0;
+        for (int k = 0; k < 8; k++) { got |= (int)((q[k] >> j) & 1) << k; inv |= (int)((back[k] >> j) & 1) << k; }
+        if (got != fips_aes_sbox((uint8_t)(first + j))) { printf("FAIL: AES S-box circuit at %02x: %02x\n", first + j, got); fails++; }
+        if (inv != first + j) { printf("FAIL: AES inverse S-box circuit at %02x: %02x\n", got, inv); fails++; }
+      }
+    }
+  }
+
+  // AES-128 against published vectors, both directions: FIPS 197 appendix B and appendix C.1, one word
+  // at a time, and the four blocks of SP 800-38A F.1.1 as the four words of one layer. The portable code
+  // always, and the code for the AES instructions where the build and the CPU have them.
+  {
+    const bool hw = Aes128::hardware_available();
+    struct { const char *k, *p, *c; } v[] = {
+      { "2b7e151628aed2a6abf7158809cf4f3c", "3243f6a8885a308d313198a2e0370734", "3925841d02dc09fbdc118597196a0b32" },
+      { "000102030405060708090a0b0c0d0e0f", "00112233445566778899aabbccddeeff", "69c4e0d86a7b0430d8cdb78070b4c55a" },
+    };
+    const char *ecb_key = "2b7e151628aed2a6abf7158809cf4f3c";
+    const char *ecb_plain = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+    const char *ecb_cipher = "3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf43b1cd7f598ece23881b00e3ed0306887b0c785e27e8ad3f8223207104725dd4";
+    for (int path = 0; path < (hw ? 2 : 1); path++) {
+      const bool hardware = path == 1;
+      const std::string name = hardware ? "aes (CPU instructions) " : "aes (portable) ";
+      for (auto &t : v) {
+        uint8_t k[16], x[16];
+        unhex(t.k, k, 16);
+        unhex(t.p, x, 16);
+        Aes128 a;
+        a.setkey(k, hardware);
+        a.block(x, true);
+        check((name + "encrypt " + t.k).c_str(), hex(x, 16), t.c);
+        a.block(x, false);
+        check((name + "decrypt " + t.k).c_str(), hex(x, 16), t.p);
+      }
+      uint8_t k[16], x[64];
+      unhex(ecb_key, k, 16);
+      unhex(ecb_plain, x, 64);
+      Aes128 a;
+      a.setkey(k, hardware);
+      a.layer(x, true);
+      check((name + "layer encrypt").c_str(), hex(x, 64), ecb_cipher);
+      a.layer(x, false);
+      check((name + "layer decrypt").c_str(), hex(x, 64), ecb_plain);
+
+      // Random keys and blocks: decryption inverts encryption, the layer is four independent words, a key
+      // set again replaces the one before, and what the destructor leaves does not depend on the key.
+      alignas(Aes128) static uint8_t room[2][sizeof(Aes128)];
+      for (int t = 0; t < 200; t++) {
+        uint8_t key[2][16], p[64], c[64], z[64];
+        randbytes(&key[0][0], sizeof key);
+        randbytes(p, sizeof p);
+        Aes128 *r[2] = { new (room[0]) Aes128, new (room[1]) Aes128 };
+        r[0]->setkey(key[1], hardware);
+        r[0]->setkey(key[0], hardware);
+        r[1]->setkey(key[1], hardware);
+        memcpy(c, p, 64);
+        r[0]->layer(c, true);
+        memcpy(z, p, 64);
+        for (int w = 0; w < 4; w++) r[0]->block(z + 16 * w, true);
+        if (memcmp(c, z, 64)) { printf("FAIL: %slayer differs from four single words\n", name.c_str()); fails++; }
+        memcpy(z, c, 64);
+        r[0]->layer(z, false);
+        if (memcmp(z, p, 64)) { printf("FAIL: %slayer decrypt is not the inverse\n", name.c_str()); fails++; }
+        memcpy(z, p, 64);
+        z[16 * (t % 4) + t % 16] ^= (uint8_t)(1 << (t % 8));
+        r[0]->layer(z, true);
+        for (int w = 0; w < 4; w++)
+          if ((memcmp(c + 16 * w, z + 16 * w, 16) != 0) != (w == t % 4)) { printf("FAIL: %swords not independent\n", name.c_str()); fails++; }
+        memcpy(z, p, 64);
+        r[1]->layer(z, true);
+        if (!memcmp(c, z, 64)) { printf("FAIL: %sthe key has no effect\n", name.c_str()); fails++; }
+        const bool differ = memcmp(room[0], room[1], sizeof room[0]) != 0;
+        r[0]->~Aes128();
+        r[1]->~Aes128();
+        if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { printf("FAIL: %sround keys are left behind by the destructor\n", name.c_str()); fails++; }
+      }
+    }
+
+    // The two implementations give the same bytes, for random keys and blocks.
+    if (hw) {
+      for (int t = 0; t < 1000; t++) {
+        uint8_t key[16], x[64], y[64];
+        randbytes(key, sizeof key);
+        randbytes(x, sizeof x);
+        memcpy(y, x, 64);
+        Aes128 portable, hardware;
+        portable.setkey(key, false);
+        hardware.setkey(key, true);
+        portable.layer(x, true);
+        hardware.layer(y, true);
+        if (memcmp(x, y, 64)) { puts("FAIL: aes: portable and CPU instructions encrypt differently"); fails++; break; }
+        randbytes(x, sizeof x);
+        memcpy(y, x, 64);
+        portable.layer(x, false);
+        hardware.layer(y, false);
+        if (memcmp(x, y, 64)) { puts("FAIL: aes: portable and CPU instructions decrypt differently"); fails++; break; }
+      }
+    } else {
+      puts("skipped: AES portable code against the AES instructions of the CPU (the build or the CPU has none)");
+    }
+
+    uint8_t key[16];
+    randbytes(key, sizeof key);
+    Aes128 portable, chosen;
+    portable.setkey(key, false);
+    chosen.setkey(key);
+    printf("info: AES-128, one pass over data in memory: portable code %.0f MB/s", aes_speed(portable));
+    if (hw) printf(", the AES instructions of the CPU %.0f MB/s (what the program uses here)\n", aes_speed(chosen));
+    else puts(" (what the program uses here: the build or the CPU has no AES instructions)");
   }
 
   // One block through the core with a fixed key and salt: pins the whitening and the DES layers.
@@ -1036,7 +1202,8 @@ int main()
   }
 
   if (fails) return 1;
-  puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; core block known answer; "
+  puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES, AES-128 and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; "
+       "AES portable code and CPU instructions agree; core block known answer; "
        "cipher round trips; whitening, salt, tweak and key-bit dependence; "
        "avalanche both ways; identical keys give distinct layers; fresh salt and IV per container; "
        "errors as exceptions; key file parser; secret buffers; "

@@ -28,6 +28,7 @@ option(SILLYDES_STATIC "Linux: link the program statically (a static PIE: no lib
 option(SILLYDES_CODESIGN "macOS: sign the program with the hardened runtime and without entitlements (STRUCTURE.md section 12)" ON)
 set(SILLYDES_CODESIGN_IDENTITY "-" CACHE STRING "macOS: the codesign identity; - is an ad hoc signature, a Developer ID name signs for distribution")
 option(SILLYDES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
+option(SILLYDES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
 option(SILLYDES_REGENERATE_SBOX "Add the target regenerate_sbox, which rewrites src/des_sbox_ct.h" OFF)
 option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind ANALYSIS.md sections 6.2 and 12.4 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp)" OFF)
 option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): the time of one key guess against SillyDES and AES-256, ANALYSIS.md section 5.4. Needs x86-64 with AES-NI and the OpenSSL 3 development files of the system" OFF)
@@ -66,6 +67,7 @@ endif()
 include(cmake/harden.cmake)
 
 set(SILLYDES_CORE_SOURCES
+  src/aes.cpp
   src/armor.cpp
   src/blake2b.cpp
   src/common.cpp
@@ -78,6 +80,48 @@ set(SILLYDES_CORE_SOURCES
   src/sha512.cpp
   src/sillydes_cipher.cpp
   src/text.cpp)
+
+# AES with the instructions of the CPU: one file per architecture, and the compiler flag for those
+# instructions on that file only, so that no other code can come to hold one. Which of the two is used
+# is decided when the program runs (cpu_has_aes in the platform layer). The architecture is asked of
+# the compiler, not of CMAKE_SYSTEM_PROCESSOR, which names the machine of the build. A universal macOS
+# build compiles every file for both architectures, so it gets both files (each is empty for the
+# architecture that is not its own) and the x86-64 flag for the x86-64 half only.
+if(SILLYDES_HW_AES)
+  include(CheckCXXSourceCompiles)
+  include(CheckCXXCompilerFlag)
+  list(LENGTH CMAKE_OSX_ARCHITECTURES sillydes_osx_archs)
+  if(APPLE AND sillydes_osx_archs GREATER 1)
+    set(SILLYDES_TARGET_X86_64 ON)
+    set(SILLYDES_TARGET_ARM64 ON)
+  else()
+    check_cxx_source_compiles("#if !defined(__x86_64__) && !defined(_M_X64)\n#error not x86-64\n#endif\nint main() { return 0; }" SILLYDES_TARGET_X86_64)
+    check_cxx_source_compiles("#if !defined(__aarch64__) && !defined(_M_ARM64)\n#error not arm64\n#endif\nint main() { return 0; }" SILLYDES_TARGET_ARM64)
+  endif()
+  if(SILLYDES_TARGET_X86_64)
+    list(APPEND SILLYDES_CORE_SOURCES src/aes_x86.cpp)
+    if(APPLE)
+      set_source_files_properties(src/aes_x86.cpp PROPERTIES COMPILE_OPTIONS "-Xarch_x86_64;-maes")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      set_source_files_properties(src/aes_x86.cpp PROPERTIES COMPILE_OPTIONS "-maes")
+    endif()
+  endif()
+  if(SILLYDES_TARGET_ARM64)
+    list(APPEND SILLYDES_CORE_SOURCES src/aes_arm.cpp)
+    # Apple's compiler has the instructions in its baseline for arm64, and so has Microsoft's.
+    if(NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      check_cxx_compiler_flag("-march=armv8-a+aes" SILLYDES_HAS_MARCH_AES)
+      if(SILLYDES_HAS_MARCH_AES)
+        set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+aes")
+      else()
+        set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")
+      endif()
+    endif()
+  endif()
+  if(SILLYDES_TARGET_X86_64 OR SILLYDES_TARGET_ARM64)
+    set_source_files_properties(src/aes.cpp PROPERTIES COMPILE_DEFINITIONS SILLYDES_HW_AES)
+  endif()
+endif()
 
 add_library(sillydes_core STATIC ${SILLYDES_CORE_SOURCES})
 target_include_directories(sillydes_core PUBLIC src)

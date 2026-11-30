@@ -25,6 +25,10 @@
 #include <unistd.h>
 #include <vector>
 
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
+
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <sys/ptrace.h>
@@ -57,6 +61,26 @@ void enable_dit()
 }
 
 }  // namespace
+
+// x86-64: CPUID leaf 1, ECX bit 25. arm64: the kernel's word on Linux; on macOS the name of the feature,
+// which a system that does not know the name answers with an error, and every arm64 Mac has the
+// instructions.
+bool cpu_has_aes()
+{
+#if defined(__x86_64__)
+  unsigned a = 0, b = 0, c = 0, d = 0;
+  return __get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 25)) != 0;
+#elif defined(__aarch64__) && defined(__APPLE__)
+  int has = 0;
+  size_t len = sizeof has;
+  return sysctlbyname("hw.optional.arm.FEAT_AES", &has, &len, nullptr, 0) != 0 || has != 0;
+#elif defined(__aarch64__)
+  const unsigned long HWCAP_AES_BIT = 1ul << 3;
+  return (getauxval(AT_HWCAP) & HWCAP_AES_BIT) != 0;
+#else
+  return false;
+#endif
+}
 
 void secure_zero(void *p, size_t n)
 {
@@ -451,6 +475,18 @@ bool lock_required()
 bool argon2i_requested()
 {
   const char *v = getenv("SILLYDES_ARGON2I");
+  return v && v[0] == '1' && v[1] == '\0';
+}
+
+bool argon2id_requested()
+{
+  const char *v = getenv("SILLYDES_ARGON2ID");
+  return v && v[0] == '1' && v[1] == '\0';
+}
+
+bool des_requested()
+{
+  const char *v = getenv("SILLYDES_DES");
   return v && v[0] == '1' && v[1] == '\0';
 }
 
