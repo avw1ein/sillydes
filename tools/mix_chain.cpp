@@ -11,7 +11,10 @@
 // words in which they differ is then a Markov chain, and this program computes it in whole numbers
 // (mix_study.h). What it prints is derived, with no estimate in it, under that model. mix_model.cpp
 // counts the same rates with random permutations, also when the four words of a layer share one
-// permutation as they do in the cipher, where one AES key serves a layer.
+// permutation as they do in the cipher, where one AES key serves a layer. Those counts keep the figures
+// of this program for the nibble swap and the quarter shuffle. For the XOR word mix they do not: its
+// figures for the cipher's structure are those of mix_shared.cpp, and the ones printed here are for
+// independent word permutations only.
 //
 // What is printed for every mixing and every number of layers:
 //   - Telling the core from a random permutation of 512 bits. The texts of a structure agree outside
@@ -266,6 +269,8 @@ double table(Kind k, double first_texts[MAXL + 1])
   char a[8], b[8];
   double total = 0;
   printf("\n== %s: %d piece%s of %d bits in a word ==\n", name(k), c.P, c.P > 1 ? "s" : "", BITS / c.P);
+  if (k == XORMIX)
+    printf("For independent word permutations only. With one permutation for a layer, as in the cipher, mix_shared.cpp has the figures.\n");
 
   printf("\nChosen texts of one instance that tell the core from a random permutation, as log2. Figures in brackets are\n"
          "more than the 2^512 texts that exist. The event is the set of differing ciphertext words that says most for\n"

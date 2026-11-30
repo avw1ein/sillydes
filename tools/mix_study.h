@@ -461,7 +461,7 @@ inline void tally_pairs(const Spaces &sp, const uint16_t *ct, uint32_t texts, in
       start[(size_t)v + 1]++;
     }
     for (uint32_t v = 0; v < N; v++) start[v + 1] += start[v];
-    for (uint32_t i = 0; i < texts; i++) order[start[key[i]]++] = i;   // start[v] is now the end of bucket v
+    for (uint32_t i = 0; i < texts; i++) order[start[key[i]]++] = i;   // start[v] has become the end of bucket v
     for (uint32_t v = 0, from = 0; v < N; from = start[v++])
       for (uint32_t x = from; x < start[v]; x++)
         for (uint32_t y = x + 1; y < start[v]; y++) {
