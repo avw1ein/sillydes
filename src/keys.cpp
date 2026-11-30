@@ -91,7 +91,7 @@ KeyMaterial530::~KeyMaterial530()
   wipe(aeskey, sizeof aeskey);
   wipe(maskkey, sizeof maskkey);
   wipe(mackey, sizeof mackey);
-  lenmask = 0;
+  wipe(&lenmask, sizeof lenmask);  // not a plain store: the compiler drops one to an object that ends here
 }
 
 // The file is read through readfile, so no stdio buffer holds a copy of the key text, and the Buf

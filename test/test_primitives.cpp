@@ -192,6 +192,25 @@ static void avalanche(const SillyDesCipher &c, bool enc, const char *name)
   }
 }
 
+// The same for the cipher of format 5.3.0: four words of 128 bits, and near 256 flipped output bits.
+static void avalanche530(const SillyAesCipher &c, bool enc, const char *name)
+{
+  for (int t = 0; t < 64; t++) {
+    uint8_t x[64], y[64];
+    randbytes(x, 64);
+    memcpy(y, x, 64);
+    if (t & 1) randbytes(y + 16 * (t / 2 % 4), 16);    // a difference confined to one word
+    else y[t % 64] ^= (uint8_t)(1 << (t / 2 % 8));      // a single bit
+    if (!memcmp(x, y, 64)) continue;
+    enc ? c.encrypt_block(x) : c.decrypt_block(x);
+    enc ? c.encrypt_block(y) : c.decrypt_block(y);
+    int words = 0;
+    for (int w = 0; w < 4; w++) words += memcmp(x + 16 * w, y + 16 * w, 16) != 0;
+    const int bits = diffbits(x, y, 64);
+    if (words != 4 || bits < 192 || bits > 320) { printf("FAIL: %s avalanche: %d words, %d bits\n", name, words, bits); fails++; return; }
+  }
+}
+
 static void check(const char *name, const std::string &got, const char *want)
 {
   if (got != want) { printf("FAIL: %s\n  got  %s\n  want %s\n", name, got.c_str(), want); fails++; }
@@ -999,6 +1018,168 @@ int main()
     }
   }
 
+  // The quarter shuffle from its definition, on random bytes: piece p of word w is piece p of word w ^ p
+  // of the input, so every word keeps piece 0 and gets one piece from each of the other three words.
+  {
+    uint8_t in[64], out[64];
+    randbytes(in, sizeof in);
+    memcpy(out, in, sizeof out);
+    quarter_shuffle(out);
+    bool ok = true;
+    for (int w = 0; w < 4; w++)
+      for (int p = 0; p < 4; p++) ok = ok && memcmp(out + 16 * w + 4 * p, in + 16 * (w ^ p) + 4 * p, 4) == 0;
+    if (!ok) { puts("FAIL: the quarter shuffle does not take piece p of word w to word w ^ p"); fails++; }
+  }
+
+  // The cipher of format 5.3.0 with random keys, as the DES core above: CBC and back, equal plaintext
+  // blocks, every layer key and the mask key, the tweak per block, diffusion both ways, and seven equal
+  // AES keys, which the whitening still makes seven different layers.
+  {
+    uint8_t aeskey[AES_LAYERS][16], maskkey[64], iv64[64];
+    randbytes(&aeskey[0][0], sizeof aeskey);
+    randbytes(maskkey, sizeof maskkey);
+    randbytes(iv64, sizeof iv64);
+    const SillyAesCipher c(aeskey, maskkey);
+    auto enc530 = [](const SillyAesCipher &with, Buf x, const uint8_t *v) { with.cbc_encrypt(x.data(), x.size(), v); return x; };
+    auto dec530 = [](const SillyAesCipher &with, Buf x, const uint8_t *v) { with.cbc_decrypt(x.data(), x.size(), v); return x; };
+    Buf one(64), other(64);
+    randbytes(one.data(), 64);
+    randbytes(other.data(), 64);
+    Buf three = one;
+    three.insert(three.end(), other.begin(), other.end());
+    three.insert(three.end(), one.begin(), one.end());
+    const Buf sealed = enc530(c, three, iv64);
+    if (dec530(c, sealed, iv64) != three) { puts("FAIL: 5.3.0 cbc round trip"); fails++; }
+    if (diffbits(&sealed[0], &sealed[128], 64) < 192) { puts("FAIL: 5.3.0 equal blocks give related ciphertext"); fails++; }
+    for (int i = 0; i < 64; i += 16)
+      if (!memcmp(&sealed[i], &sealed[128 + i], 16)) { puts("FAIL: 5.3.0 repeated 16-byte word"); fails++; break; }
+
+    const Buf base = enc530(c, one, iv64);
+    for (int l = 0; l < AES_LAYERS; l++)
+      for (int bit : { 0, 61, 127 }) {
+        uint8_t alt[AES_LAYERS][16];
+        memcpy(alt, aeskey, sizeof alt);
+        alt[l][bit / 8] ^= (uint8_t)(0x80 >> (bit % 8));
+        if (diffbits(base.data(), enc530(SillyAesCipher(alt, maskkey), one, iv64).data(), 64) < 192) { printf("FAIL: 5.3.0 AES key %d bit %d has no effect\n", l, bit); fails++; }
+      }
+    for (int bit : { 0, 255, 511 }) {
+      uint8_t alt[64];
+      memcpy(alt, maskkey, sizeof alt);
+      alt[bit / 8] ^= (uint8_t)(0x80 >> (bit % 8));
+      if (diffbits(base.data(), enc530(SillyAesCipher(aeskey, alt), one, iv64).data(), 64) < 192) { printf("FAIL: 5.3.0 mask key bit %d has no effect\n", bit); fails++; }
+    }
+
+    // The tweak differs per block index, in every byte of the index: equal inputs to the core at
+    // different places give unrelated outputs.
+    {
+      const uint8_t zero[64] = { 0 };
+      const Buf two(128, 0);
+      const Buf x = enc530(c, two, zero);                                  // block 0: u = 0; block 1: u = c_0
+      const Buf x1 = enc530(c, Buf(x.begin(), x.begin() + 64), zero);     // block 0 with u = c_0
+      if (diffbits(&x[64], x1.data(), 64) < 192) { puts("FAIL: 5.3.0 tweak does not depend on block index"); fails++; }
+      uint8_t t0[64], t1[64];
+      c.tweak(0, t0);
+      for (int byte = 0; byte < 8; byte++) {
+        c.tweak((uint64_t)1 << (8 * byte), t1);
+        if (diffbits(t0, t1, 64) < 192) { printf("FAIL: 5.3.0 tweak values related (index byte %d)\n", byte); fails++; }
+      }
+    }
+
+    avalanche530(c, true, "5.3.0 encrypt");
+    avalanche530(c, false, "5.3.0 decrypt");
+    {
+      uint8_t same[AES_LAYERS][16];
+      for (int l = 0; l < AES_LAYERS; l++) memcpy(same[l], aeskey[0], 16);
+      const SillyAesCipher equal(same, maskkey);
+      avalanche530(equal, true, "5.3.0 identical-keys encrypt");
+      uint8_t x[64], y[64];
+      randbytes(x, 64);
+      memcpy(y, x, 64);
+      equal.encrypt_block(y);
+      if (diffbits(x, y, 64) < 192) { puts("FAIL: 5.3.0 identical keys: output related to input"); fails++; }
+      equal.encrypt_block(y);
+      if (diffbits(x, y, 64) < 192) { puts("FAIL: 5.3.0 identical keys: encrypt twice is the identity"); fails++; }
+    }
+
+    // What the destructor leaves does not depend on the keys: two ciphers that differ in every key are
+    // the same bytes afterwards (round keys, whitening and the keyed HMAC states are gone).
+    alignas(SillyAesCipher) static uint8_t room[2][sizeof(SillyAesCipher)];
+    uint8_t aeskey2[AES_LAYERS][16], maskkey2[64];
+    randbytes(&aeskey2[0][0], sizeof aeskey2);
+    randbytes(maskkey2, sizeof maskkey2);
+    SillyAesCipher *r[2] = { new (room[0]) SillyAesCipher(aeskey, maskkey), new (room[1]) SillyAesCipher(aeskey2, maskkey2) };
+    const bool differ = memcmp(room[0], room[1], sizeof room[0]) != 0;
+    r[0]->~SillyAesCipher();
+    r[1]->~SillyAesCipher();
+    if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { puts("FAIL: 5.3.0 keys are left behind by the destructor of the cipher"); fails++; }
+  }
+
+  // The keys of format 5.3.0: a changed bit of the 64 key bytes or of the salt changes every key, the
+  // seven AES keys differ from each other, the MAC key is not the one that format 5.2.0 makes of the same
+  // key file and salt, and the destructor leaves none of them.
+  {
+    KeyInput ki;
+    memcpy(ki.key, key, sizeof ki.key);
+    const KeyMaterial530 base = derive_keys_530(ki, salt, KEYFILE_KDF);
+    auto shares_a_key = [&](const KeyMaterial530 &o) {
+      bool same = !memcmp(o.maskkey, base.maskkey, 64) || !memcmp(o.mackey, base.mackey, 64);
+      for (int l = 0; l < AES_LAYERS; l++) same = same || !memcmp(o.aeskey[l], base.aeskey[l], 16);
+      return same;
+    };
+    for (int bit = 0; bit < NL * 64; bit += 7) {
+      KeyInput alt;
+      memcpy(alt.key, key, sizeof alt.key);
+      alt.key[bit / 64][bit / 8 % 8] ^= (uint8_t)(0x80 >> (bit % 8));
+      if (shares_a_key(derive_keys_530(alt, salt, KEYFILE_KDF))) { printf("FAIL: 5.3.0 key bit %d leaves a key as it was\n", bit); fails++; }
+    }
+    for (int bit = 0; bit < SALT_LEN * 8; bit += 5) {
+      uint8_t s2[SALT_LEN];
+      memcpy(s2, salt, SALT_LEN);
+      s2[bit / 8] ^= (uint8_t)(0x80 >> (bit % 8));
+      if (shares_a_key(derive_keys_530(ki, s2, KEYFILE_KDF))) { printf("FAIL: 5.3.0 salt bit %d leaves a key as it was\n", bit); fails++; }
+    }
+    for (int l = 0; l < AES_LAYERS; l++)
+      for (int m = l + 1; m < AES_LAYERS; m++)
+        if (!memcmp(base.aeskey[l], base.aeskey[m], 16)) { printf("FAIL: 5.3.0 AES keys %d and %d are equal\n", l, m); fails++; }
+    const KeyMaterial des = derive_keys(ki, salt, KEYFILE_KDF);
+    if (!memcmp(base.maskkey, base.mackey, 64) || !memcmp(base.mackey, des.mackey, 64) || !memcmp(base.maskkey, des.mackey, 64)) { puts("FAIL: 5.3.0 keys that should differ are equal"); fails++; }
+
+    alignas(KeyMaterial530) static uint8_t room[2][sizeof(KeyMaterial530)];
+    uint8_t s2[SALT_LEN];
+    randbytes(s2, sizeof s2);
+    KeyMaterial530 *r[2] = { new (room[0]) KeyMaterial530(derive_keys_530(ki, salt, KEYFILE_KDF)), new (room[1]) KeyMaterial530(derive_keys_530(ki, s2, KEYFILE_KDF)) };
+    const bool differ = memcmp(room[0], room[1], sizeof room[0]) != 0;
+    r[0]->~KeyMaterial530();
+    r[1]->~KeyMaterial530();
+    if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { puts("FAIL: 5.3.0 keys are left behind by the destructor of the key material"); fails++; }
+  }
+
+  // A container of format 5.3.0 that is cut short, or whose KDF bytes are out of range, is error 13; and
+  // sealing in place leaves no 16 bytes of the message anywhere in the container.
+  {
+    KeyInput ki;
+    memcpy(ki.key, key, sizeof ki.key);
+    Buf msg(300);
+    randbytes(msg.data(), msg.size());
+    Buf sealed = msg;
+    seal(sealed, ki, FORMAT_530, KEYFILE_KDF);
+    for (size_t i = 0; i + 16 <= sealed.size(); i++)
+      if (!memcmp(&sealed[i], msg.data(), 16) || !memcmp(&sealed[i], msg.data() + msg.size() - 16, 16)) { puts("FAIL: plaintext left in a sealed 5.3.0 buffer"); fails++; break; }
+    Buf t;
+    for (size_t n : { (size_t)0, (size_t)3, (size_t)4, (size_t)88, (size_t)(88 + TAG_LEN), (size_t)(88 + 63 + TAG_LEN), sealed.size() - 1, sealed.size() - 64 }) {
+      t.assign(sealed.begin(), sealed.begin() + n);
+      if (exit_code([&] { unseal(t, ki); }) != 13) { printf("FAIL: a 5.3.0 container cut to %zu bytes is not error 13\n", n); fails++; }
+    }
+    const struct { size_t at; uint8_t value; } bad[] = { { 4, 22 }, { 4, 9 }, { 5, 0 }, { 5, 5 }, { 6, 0 }, { 6, 9 }, { 7, 2 } };
+    for (const auto &b : bad) {
+      t = sealed;
+      t[b.at] = b.value;
+      if (exit_code([&] { unseal(t, ki); }) != 13 || memcmp(&t[8], &sealed[8], sealed.size() - 8) != 0) { printf("FAIL: a 5.3.0 container with KDF byte %zu set to %u is not error 13\n", b.at, b.value); fails++; }
+    }
+    unseal(sealed, ki);
+    if (sealed != msg) { puts("FAIL: 5.3.0 seal and unseal after the refusals"); fails++; }
+  }
+
   // ct_equal: a difference at any place, in any bit, is seen; equal is equal; nothing is equal to nothing.
   {
     uint8_t a[64], b[64];
@@ -1428,7 +1609,8 @@ int main()
   if (fails) return 1;
   puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES, AES-128 and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; "
        "AES portable code and CPU instructions agree; core block known answer; "
-       "format 5.3.0: keys, core block, tweak, CBC and quarter shuffle known answers, padding, container; "
+       "format 5.3.0: keys, core block, tweak, CBC and quarter shuffle known answers, padding, container, "
+       "the quarter shuffle from its definition, key, salt, mask key and tweak dependence, avalanche both ways, what the destructors leave; "
        "cipher round trips; whitening, salt, tweak and key-bit dependence; "
        "avalanche both ways; identical keys give distinct layers; fresh salt and IV per container; the two formats, their magics and their e-mail text; "
        "errors as exceptions; key file parser; secret buffers; "
