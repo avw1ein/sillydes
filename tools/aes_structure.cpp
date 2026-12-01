@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// The structure of the core of format 5.3.0, on the real cipher: seven AES-128 layers with one key
+// ANALYSIS.md section 6.2, on the real cipher of format 5.3.0: seven AES-128 layers with one key
 // for a layer, whitening before every layer and after the last, and the quarter shuffle between the
 // layers. A word is 16 bytes, a piece 4 bytes of a word, one column of its AES state; the shuffle
 // sends piece p of word w to piece p of word w ^ p. Three facts that the analysis of the bare core

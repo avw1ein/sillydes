@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// ANALYSIS.md section 6.2, on the real cipher. Two texts whose inputs to layer 0 differ in one
+// ANALYSIS-5.2.0.md section 6.2, on the real cipher of format 5.2.0. Two texts whose inputs to layer 0 differ in one
 // word, and whose outputs of layer 0 agree in one nibble half of that word, are followed through
 // the eight layers with the project's Des and its whitening. The claim: the two halves of a word
 // travel on separate branches, so the words that differ at the input of layers 0 to 7 number

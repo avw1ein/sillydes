@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// The time of one classical key guess, ANALYSIS.md sections 5.4 and 10.3, in both formats. Against
-// SillyDES in key-file mode the cheapest test of a guess K is the tag check: HMAC-SHA-512 under K of a
-// label gives the MAC key, and HMAC-SHA-512 under that key of everything before the tag gives the tag.
+// The time of one classical key guess in both formats, sections 5.4 and 10.3 of ANALYSIS.md and of
+// ANALYSIS-5.2.0.md. Against SillyDES in key-file mode the cheapest test of a guess K is the tag
+// check: HMAC-SHA-512 under K of a label gives the MAC key, and HMAC-SHA-512 under that key of
+// everything before the tag gives the tag.
 // In format 5.2.0 the label is "SillyDES 5.2.0 mac" and the smallest file has 280 header bytes and one
 // 256-byte block before its 64-byte tag: 12 SHA-512 compressions in all. In format 5.3.0 the label is
 // "SillyDES 5.3.0 mac" followed by the salt of the file, and the smallest file has 88 header bytes and

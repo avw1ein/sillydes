@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// A scaled model of the cipher core for ANALYSIS.md section 6.2: 32 words of 16 bits instead of
+// A scaled model of the cipher core of format 5.2.0 for ANALYSIS-5.2.0.md section 6.2: 32 words of 16 bits instead of
 // 64, the nibble swaps of sillydes_cipher.cpp at that size, and an independent random permutation
 // for every layer and word in place of DES_k(x ^ W). With 16-bit words a whole structure (every
 // value of one input word of layer 0, the rest constant) has 65536 texts and can be enumerated.
@@ -174,7 +174,7 @@ bool shares_half(uint16_t a, uint16_t b)
   return (d & 0xF0F0) == 0 || (d & 0x0F0F) == 0;
 }
 
-// ---- Counted in evaluations of the layer cipher (ANALYSIS.md section 12.4) ----
+// ---- Counted in evaluations of the layer cipher (ANALYSIS-5.2.0.md section 12.4) ----
 // The attacker's table of the layer cipher holds one value in f: those with the low bits zero.
 
 enum { KEYBITS = 4, KEYS = 1 << KEYBITS };
@@ -439,6 +439,6 @@ int main()
     check(ok, "the last two layers with a part of the table: f^6 times the texts do not make up for a table of 1/f");
   }
 
-  if (!failures) printf("ok: the scaled model shows what ANALYSIS.md sections 6.2 and 12.4 predict\n");
+  if (!failures) printf("ok: the scaled model shows what ANALYSIS-5.2.0.md sections 6.2 and 12.4 predict\n");
   return failures ? 1 : 0;
 }

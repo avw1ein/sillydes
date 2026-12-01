@@ -23,7 +23,7 @@
 // value. f times the texts of one structure give as many usable pairs, and the right guess stands out
 // as before; with the texts of the whole table it does not. When the texts do not fit in one structure
 // it takes f^2 times as many. This is the trade of texts against calls of the layer cipher that
-// ANALYSIS.md 12.4 describes for format 5.2.0.
+// ANALYSIS-5.2.0.md 12.4 describes for format 5.2.0.
 //
 // Through the last layer (all three mixings). A guess of the last layer (its permutation and the
 // whitening words) takes the ciphertexts back to the output of the layer before, where one word is

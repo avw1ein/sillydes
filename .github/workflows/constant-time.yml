@@ -7,7 +7,7 @@
 #             them fails (x86-64 and arm64, gcc and clang, -O0, -O2 and -O3), and a control that
 #             leaks on purpose must be caught. The disassembly gate runs with it.
 #   timing:   a statistical test (Welch's t) on Linux x86-64 and arm64, macOS arm64 and Windows.
-# What this proves and what not is in ANALYSIS.md, section 8.
+# What this proves and what not is in ANALYSIS-COMMON.md, section 8.
 
 name: constant-time
 

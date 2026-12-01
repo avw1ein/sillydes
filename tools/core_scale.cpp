@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// The exponent behind ANALYSIS.md section 6.2. The last layer and the swap before it take the two
+// The exponent behind ANALYSIS-5.2.0.md section 6.2. The last layer and the swap before it take the two
 // words p and p ^ 2 of the output of layer 6 one-to-one to the ciphertext words p and p ^ 2, so two
 // texts of a structure agree in both of them when they agree in a half of the output of layer 0 and
 // the other half collides on the way to both words: 48/h^3 of the pairs of texts for a half word of

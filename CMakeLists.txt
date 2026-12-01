@@ -30,8 +30,8 @@ set(SILLYDES_CODESIGN_IDENTITY "-" CACHE STRING "macOS: the codesign identity; -
 option(SILLYDES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
 option(SILLYDES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
 option(SILLYDES_REGENERATE_SBOX "Add the target regenerate_sbox, which rewrites src/des_sbox_ct.h" OFF)
-option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp)" OFF)
-option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): the time of one key guess against SillyDES in both formats and against AES-256, ANALYSIS.md section 5.4. Needs x86-64 with AES-NI and the OpenSSL 3 development files of the system" OFF)
+option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS-5.2.0.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp; ANALYSIS.md section 6.2), and the target check_design: the design study of format 5.3.0 (tools/mix_*.cpp; ANALYSIS.md sections 6.2, 6.7 and 12.4)" OFF)
+option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): the time of one key guess against SillyDES in both formats and against AES-256, section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md. Needs x86-64 with AES-NI and the OpenSSL 3 development files of the system" OFF)
 set(SILLYDES_REGENERATE_UNICODE "" CACHE PATH
     "Directory with the Unicode data files of the pinned version (tools/fetch_ucd.sh fills it); adds the targets regenerate_unicode and check_unicode and the test unicode_check")
 
@@ -182,9 +182,9 @@ if(SILLYDES_REGENERATE_SBOX)
     VERBATIM)
 endif()
 
-# The measurements that the analysis of the bare core rests on: for format 5.2.0 ANALYSIS.md sections 6.2 and
-# 12.4, for format 5.3.0 the structure of the AES core. They test the analysis, not the program, so they are
-# not part of a normal build.
+# The measurements that the analysis of the bare core rests on: for format 5.2.0 ANALYSIS-5.2.0.md sections
+# 6.2 and 12.4, for format 5.3.0 the structure of the AES core, ANALYSIS.md section 6.2. They test the
+# analysis, not the program, so they are not part of a normal build.
 if(SILLYDES_ANALYSIS_TOOLS)
   add_executable(core_structure EXCLUDE_FROM_ALL tools/core_structure.cpp)
   target_link_libraries(core_structure PRIVATE sillydes_core)
