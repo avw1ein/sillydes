@@ -111,8 +111,12 @@ if(SILLYDES_HW_AES)
     list(APPEND SILLYDES_CORE_SOURCES src/aes_arm.cpp)
     # Apple's compiler has the instructions in its baseline for arm64, and so has Microsoft's.
     if(NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-      check_cxx_compiler_flag("-march=armv8-a+aes" SILLYDES_HAS_MARCH_AES)
-      if(SILLYDES_HAS_MARCH_AES)
+      # The test compiles the intrinsics, not only the flag: GCC before 12 takes +aes as a flag and has
+      # the AES intrinsics of arm_neon.h under +crypto, which makes a call to them an error with +aes.
+      set(CMAKE_REQUIRED_FLAGS "-march=armv8-a+aes")
+      check_cxx_source_compiles("#include <arm_neon.h>\nint main() { uint8x16_t x = vdupq_n_u8(1); x = vaesmcq_u8(vaeseq_u8(x, x)); x = vaesimcq_u8(vaesdq_u8(x, x)); return vgetq_lane_u8(x, 0); }" SILLYDES_MARCH_AES_COMPILES)
+      unset(CMAKE_REQUIRED_FLAGS)
+      if(SILLYDES_MARCH_AES_COMPILES)
         set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+aes")
       else()
         set_source_files_properties(src/aes_arm.cpp PROPERTIES COMPILE_OPTIONS "-march=armv8-a+crypto")

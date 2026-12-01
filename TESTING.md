@@ -326,7 +326,9 @@ Facts about the runners:
   to when they were pinned (`windows-latest` was `windows-2025-vs2026`, `macos-latest` was `macos-26`, an
   arm64 image): `windows-2025-vs2026`, `macos-26`, next to `windows-11-arm` and `macos-15-intel`, which
   were pinned already. Linux release builds are on `ubuntu-22.04` on purpose (the glibc they carry), as
-  static programs. `ubuntu-latest` still floats for the development jobs (it is 26.04 now); that is
+  static programs. The compiler there, GCC 11, is older than that of every job of the `build` workflow,
+  so code that depends on the compiler (the flag for the AES instructions on arm64, STRUCTURE.md section
+  11.3) is compiled with it by `release.yml` only, and the dry run is where that shows. `ubuntu-latest` still floats for the development jobs (it is 26.04 now); that is
   deliberate, since a new compiler there is a warning worth seeing early. Nothing in a workflow may use
   `windows-latest` or `macos-latest`: the interop artifact names depend on `runner.arch`, not on a label,
   so that a relabel cannot mislabel a build. The images are rebuilt weekly with newer tools inside the

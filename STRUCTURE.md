@@ -692,7 +692,7 @@ which every x86-64 CPU has, and nothing else besides. The flags, from [CMakeList
 | File | GCC and Clang (Linux, MinGW) | Apple clang | MSVC |
 |---|---|---|---|
 | `aes_x86.cpp` | `-maes` | `-Xarch_x86_64 -maes`, so that in a universal build only the x86-64 half gets it | none: the intrinsics need no flag |
-| `aes_arm.cpp` | `-march=armv8-a+aes`, or `-march=armv8-a+crypto` for a compiler that does not know the first | none: the instructions are in its baseline for arm64 | none: the instructions are in its baseline for arm64 |
+| `aes_arm.cpp` | `-march=armv8-a+aes`, or `-march=armv8-a+crypto` for a compiler with which the AES intrinsics do not compile under the first. The build finds out by compiling them: GCC before 12 takes `+aes` as a flag and has the AES intrinsics of `arm_neon.h` under `+crypto`, and GCC 11 is the compiler of the Linux arm64 release build | none: the instructions are in its baseline for arm64 | none: the instructions are in its baseline for arm64 |
 
 CMake asks the compiler which architecture it targets (`__x86_64__` or `_M_X64`, `__aarch64__` or `_M_ARM64`)
 and not `CMAKE_SYSTEM_PROCESSOR`, which names the machine of the build. A universal macOS build compiles
