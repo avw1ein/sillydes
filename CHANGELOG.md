@@ -11,6 +11,8 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-01
+
 **File format: 5.3.0 added; 5.2.0 unchanged.** The program reads and writes two formats. Format
 5.3.0 (AES-128 layers) is what encryption writes unless the word `des` or `SILLYDES_DES=1` asks for
 format 5.2.0 (DES layers), which stays bit for bit the format of release 5.2.0 and stays read and
@@ -507,7 +509,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.2.7...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.0...HEAD
+[5.3.0]: https://github.com/avw1ein/sillydes/compare/v5.2.7...v5.3.0
 [5.2.7]: https://github.com/avw1ein/sillydes/compare/v5.2.6...v5.2.7
 [5.2.6]: https://github.com/avw1ein/sillydes/compare/v5.2.5...v5.2.6
 [5.2.5]: https://github.com/avw1ein/sillydes/compare/v5.2.4...v5.2.5
