@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Andy van Wezel
 //
-// The time of one classical key guess, ANALYSIS.md sections 5.4 and 10.3. Against SillyDES in key-file
-// mode the cheapest test of a guess K is the tag check: HMAC-SHA-512 under K of FORMAT_NAME " mac" gives
-// the MAC key, and HMAC-SHA-512 under that key of everything before the tag gives the tag. The smallest
-// file has 280 header bytes and one 256-byte block before its 64-byte tag, 12 SHA-512 compressions in
-// all. Against AES-256 a guess is a key expansion and the encryption of one block.
+// The time of one classical key guess, ANALYSIS.md sections 5.4 and 10.3, in both formats. Against
+// SillyDES in key-file mode the cheapest test of a guess K is the tag check: HMAC-SHA-512 under K of a
+// label gives the MAC key, and HMAC-SHA-512 under that key of everything before the tag gives the tag.
+// In format 5.2.0 the label is "SillyDES 5.2.0 mac" and the smallest file has 280 header bytes and one
+// 256-byte block before its 64-byte tag: 12 SHA-512 compressions in all. In format 5.3.0 the label is
+// "SillyDES 5.3.0 mac" followed by the salt of the file, and the smallest file has 88 header bytes and
+// one 64-byte block before the tag: 9 compressions. Against AES-256 a guess is a key expansion and the
+// encryption of one block.
 //
 // Both sides use the fastest code at hand: OpenSSL's SHA-512 for the tag check, AES-NI intrinsics with
 // eight keys interleaved for AES-256. The program checks its AES against OpenSSL's AES_encrypt and its tag
@@ -25,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "common.h"
 #include "sha512.h"
 #include "version.h"
 
@@ -77,14 +81,40 @@ void hmac(const uint8_t key[64], const uint8_t *msg, size_t n, uint8_t out[64])
   SHA512_Final(out, &c);
 }
 
-const char label[] = FORMAT_NAME " mac";
-const size_t FILE_BEFORE_TAG = 280 + 256;
+// A format's tag check: the label of its MAC key, with the salt of the file after it where the format
+// puts it there, and the bytes of its smallest file before the tag.
+struct TagCheck {
+  Format format;
+  const char *label;
+  size_t label_len;
+  bool salted;
+  size_t before_tag;
+};
 
-void tag_check(const uint8_t key[64], const uint8_t *file, uint8_t tag[64])
+const char label_520[] = FORMAT_NAME_520 " mac", label_530[] = FORMAT_NAME_530 " mac";
+const TagCheck CHECKS[] = {
+  { FORMAT_520, label_520, sizeof label_520 - 1, false, 280 + 256 },
+  { FORMAT_530, label_530, sizeof label_530 - 1, true, 88 + 64 },
+};
+const size_t MAX_BEFORE_TAG = 280 + 256;
+
+// What the MAC key is the HMAC of: the label, and in 5.3.0 the salt, which is at byte 8 of the file.
+size_t mac_message(const TagCheck &c, const uint8_t *file, uint8_t msg[64])
 {
-  uint8_t mackey[64];
-  hmac(key, (const uint8_t *)label, sizeof label - 1, mackey);
-  hmac(mackey, file, FILE_BEFORE_TAG, tag);
+  memcpy(msg, c.label, c.label_len);
+  size_t n = c.label_len;
+  if (c.salted) {
+    memcpy(msg + n, file + 8, SALT_LEN);
+    n += SALT_LEN;
+  }
+  return n;
+}
+
+void tag_check(const TagCheck &c, const uint8_t key[64], const uint8_t *file, uint8_t tag[64])
+{
+  uint8_t mackey[64], msg[64];
+  hmac(key, msg, mac_message(c, file, msg), mackey);
+  hmac(mackey, file, c.before_tag, tag);
 }
 
 bool check_aes()
@@ -99,14 +129,17 @@ bool check_aes()
   return memcmp(want, got, 16) == 0;
 }
 
-bool check_tag()
+// The sizes are those of the program's formats, and the tag is what the program's Hmac512 computes.
+bool check_tag(const TagCheck &c)
 {
-  uint8_t key[64], file[FILE_BEFORE_TAG], mackey[64], want[64], got[64];
+  const FormatInfo &f = format_info(c.format);
+  if (c.before_tag != f.hdr_len + f.block_len || c.before_tag > MAX_BEFORE_TAG) return false;
+  uint8_t key[64], file[MAX_BEFORE_TAG], mackey[64], msg[64], want[64], got[64];
   for (int i = 0; i < 64; i++) key[i] = (uint8_t)(i * 11 + 3);
   for (size_t i = 0; i < sizeof file; i++) file[i] = (uint8_t)(i * 29 + 7);
-  Hmac512(key, 64).mac((const uint8_t *)label, sizeof label - 1, mackey);
-  Hmac512(mackey, 64).mac(file, sizeof file, want);
-  tag_check(key, file, got);
+  Hmac512(key, 64).mac(msg, mac_message(c, file, msg), mackey);
+  Hmac512(mackey, 64).mac(file, c.before_tag, want);
+  tag_check(c, key, file, got);
   return memcmp(want, got, 64) == 0;
 }
 
@@ -114,7 +147,7 @@ bool check_tag()
 
 int main()
 {
-  if (!check_aes() || !check_tag()) {
+  if (!check_aes() || !check_tag(CHECKS[0]) || !check_tag(CHECKS[1])) {
     fprintf(stderr, "guess_cost: self-check failed\n");
     return 1;
   }
@@ -137,20 +170,22 @@ int main()
   }
   const double aes_ns = (seconds() - t0) / (aes_rounds * 8.0) * 1e9;
 
-  const long tag_rounds = 500000;
-  uint8_t skey[64] = { 1 }, file[FILE_BEFORE_TAG] = { 0 }, tag[64];
-  t0 = seconds();
-  for (long i = 0; i < tag_rounds; i++) {
-    skey[0] = (uint8_t)i;
-    skey[1] = (uint8_t)(i >> 8);
-    skey[2] = (uint8_t)(i >> 16);
-    tag_check(skey, file, tag);
-    sink += tag[0];
-  }
-  const double tag_ns = (seconds() - t0) / tag_rounds * 1e9;
-
   printf("AES-256 trial (AES-NI, 8 keys interleaved): %.1f ns\n", aes_ns);
-  printf("SillyDES tag check, 600-byte file (OpenSSL SHA-512): %.1f ns\n", tag_ns);
-  printf("ratio: %.0f\n", tag_ns / aes_ns);
+
+  const long tag_rounds = 500000;
+  for (const TagCheck &c : CHECKS) {
+    uint8_t skey[64] = { 1 }, file[MAX_BEFORE_TAG] = { 0 }, tag[64];
+    t0 = seconds();
+    for (long i = 0; i < tag_rounds; i++) {
+      skey[0] = (uint8_t)i;
+      skey[1] = (uint8_t)(i >> 8);
+      skey[2] = (uint8_t)(i >> 16);
+      tag_check(c, skey, file, tag);
+      sink += tag[0];
+    }
+    const double tag_ns = (seconds() - t0) / tag_rounds * 1e9;
+    printf("%s tag check, %zu-byte file (OpenSSL SHA-512): %.1f ns, ratio %.0f\n",
+           format_info(c.format).name, c.before_tag + TAG_LEN, tag_ns, tag_ns / aes_ns);
+  }
   return 0;
 }
