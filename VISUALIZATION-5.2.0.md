@@ -521,7 +521,7 @@ per file, before the first block
   HMAC pad states     2   (inner and outer, reused by all 40 calls)
 ```
 
-One bar cell is roughly eight operations. The DES calls dominate, which is where the measured throughput of about 13 MB/s comes from.
+One bar cell is roughly eight operations. The DES calls dominate, which is where the measured throughput of about 14 MB/s comes from.
 
 ---
 

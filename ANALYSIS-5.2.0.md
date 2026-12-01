@@ -65,7 +65,7 @@ This analyses format 5.2.0 of SillyDES 5.3.0: the scheme with its core of DES la
 | Integrity | HMAC-SHA-512 (512-bit key, 512-bit tag) over header and ciphertext, verified before decryption; $2^{256}$ Grover iterations for the MAC key or a forgery. The published classical forgery attacks on HMAC need tagged messages of about $2^{256}$ SHA-512 blocks or more under one MAC key, with messages of the attacker's choice among them; the format gives one tag per file, on a message that nobody can choose (section 5.8) |
 | Passphrase | Argon2i (2 GiB, 6 passes, 4 lanes), which gives a cache observer nothing, or with `argon2id` Argon2id (2 GiB, 1 pass, 4 lanes, [RFC 9106](ANALYSIS-COMMON.md#ref-rfc-9106) first recommendation); random salt; strength is the phrase entropy, halved by Grover |
 | 64-bit word collisions | occur at the random rate (about $2^{30}$ blocks) and carry no information, because the tweak masks every ciphertext word with a block-specific secret (section 8) |
-| Speed | 1 MiB in 0.09 s each way; 16 MiB in 1.22 s each way, about 13 MB/s; a phrase adds 7.5 s with Argon2i and 1.8 s with Argon2id **(measured)** |
+| Speed | 1 MiB in 0.09 s each way; 16 MiB in 1.22 s each way, about 14 MB/s; a phrase adds 7.5 s with Argon2i and 1.8 s with Argon2id **(measured)** |
 | DES itself | 56-bit key, 64-bit block. Exhaustive search has been practical since 1998; differential and linear cryptanalysis need $2^{47}$ chosen and $2^{43}$ known texts. None of it applies here, because no input or output of a DES word is ever visible. DES is not the weak point of the scheme and not the source of its key length (section 11) |
 | Key-length extension theory | In the ideal-cipher model a cascade of DES with whitening can be proven secure up to at most $2^{120}$ DES evaluations, whatever its length and key size ([Gaži and Tessaro 2012](ANALYSIS-COMMON.md#ref-gazi-tessaro-2012) and later work). The theory supports whitening between the layers and locates the $2^{512}$ figure with HMAC, not with the cascade (section 12). The wide block does not move that ceiling, and the cheapest attack found on the bare core costs about as much (section 12.4) |
 | Against AES-256 | about $2^{256}$ quantum for key search and MAC against $2^{128}$ for AES-256, heuristic, unreviewed and owed to HMAC-SHA-512; the block cipher on its own is in the range of AES-128; one key guess takes about 120 times as long as an AES-256 trial (section 5.4); 100 to 700 times slower (section 10) |
@@ -210,7 +210,7 @@ With no partial-key test (section 5.2), the quantum generic attack is Grover ove
 | Grover iterations | $2^{128}$ | $2^{256}$ | $2^{256}$ |
 | Cost per iteration | one AES-256 circuit | the tag check: HMAC-SHA-512 for the MAC key and over the file, 12 SHA-512 compressions for the smallest file. The cipher is not needed; through it the test would cost 256 DES circuits and 40 HMAC-SHA-512 computations | one circuit |
 
-**Time per guess.** A guess costs more here than against AES-256. On the CPU of section 14, one tag check of the smallest file (600 bytes) with OpenSSL's SHA-512 takes 1.49 µs, and one AES-256 trial, key expansion and one block with AES-NI, takes 12.5 ns: about 120 times, or $2^{7}$ **(measured)**. The tag covers the whole file, so the check of a longer file takes longer. For a classical search this adds about 7 bits: $2^{512}$ guesses at $2^{7}$ AES trials each against $2^{256}$ AES trials. Neither test needs memory to speak of, about 1 KB for SHA-512 and 240 bytes of round keys for AES. In phrase mode the time per guess is set by Argon2 (section 8).
+**Time per guess.** A guess costs more here than against AES-256. On the CPU of section 14, one tag check of the smallest file (600 bytes) with OpenSSL's SHA-512 takes 1.48 µs, and one AES-256 trial, key expansion and one block with AES-NI, takes 12.6 ns: about 120 times, or $2^{7}$ **(measured)**. The tag covers the whole file, so the check of a longer file takes longer. For a classical search this adds about 7 bits: $2^{512}$ guesses at $2^{7}$ AES trials each against $2^{256}$ AES trials. Neither test needs memory to speak of, about 1 KB for SHA-512 and 240 bytes of round keys for AES. In phrase mode the time per guess is set by Argon2 (section 8).
 
 AES-256 key search is [NIST](ANALYSIS-COMMON.md#ref-nist-pqc)'s reference for its highest post-quantum category (category 5). Without the whitening the cascade would be near $2^{149}$ by [claw finding](ANALYSIS-COMMON.md#ref-claw-finding) (section 5.1), which is another reason to keep it.
 
@@ -454,13 +454,13 @@ The choices behind the tweak (the same secret mask on both sides, independent ma
 | Criterion | AES-256-GCM or AES-256-CBC + HMAC-SHA256 | SillyDES 5.2.0, key file |
 |---|---|---|
 | Classical key search | $2^{256}$ | $2^{512}$, the key length of HMAC-SHA-512 (heuristic, section 5.2) |
-| Time for one classical key guess on this CPU | 12.5 ns, key expansion and one block with AES-NI **(measured)** | 1.49 µs, the tag check of a 600-byte file, about 120 times as long (section 5.4) **(measured)** |
+| Time for one classical key guess on this CPU | 12.6 ns, key expansion and one block with AES-NI **(measured)** | 1.48 µs, the tag check of a 600-byte file, about 120 times as long (section 5.4) **(measured)** |
 | Quantum key search (Q1) | $2^{128}$ iterations | $2^{256}$ for the cipher and for the MAC (heuristic, section 5.4) |
 | Overall quantum level | about $2^{128}$ (limited by the 128-bit tag or 256-bit MAC key) | about $2^{256}$ (heuristic) |
 | The block cipher on its own: one key, many blocks, no per-block mask | $2^{256}$ classically, $2^{128}$ quantum; no attack on the full cipher in a usable model | $2^{45}$ chosen texts and $2^{120}$ work classically, $2^{63}$ quantum (section 6.2). The scheme never uses the core this way |
 | What the level rests on | the block cipher | HMAC-SHA-512 as a PRF, and a mask that is never used twice; behind them the DES core as a second line at about $2^{120}$ (section 5.7) |
 | Superposition queries (Q2) | not secure; assumed not to exist | one query per instance; rests on never reusing an instance (section 6.6) |
-| Throughput on this CPU | 1.8 GB/s (CBC), 9.2 GB/s (GCM) **(measured)** | about 13 MB/s **(measured)**, roughly 100 to 700 times slower |
+| Throughput on this CPU | 1.8 GB/s (CBC), 9.2 GB/s (GCM) **(measured)** | about 14 MB/s **(measured)**, roughly 100 to 700 times slower |
 
 AES-256 already reaches the highest [NIST post-quantum category](ANALYSIS-COMMON.md#ref-nist-pqc), $2^{128}$. With the 512-bit key and the HMAC-SHA-512 MAC, this scheme's modelled quantum cost is $2^{256}$ in key-file mode, twice the exponent. AES has no 512-bit key, and a cascade of AES-256 would not supply one, since [quantum claw finding](ANALYSIS-COMMON.md#ref-claw-finding) attacks cascades (section 5.1).
 
@@ -512,7 +512,7 @@ In almost fifty years no attack on the 16 rounds has been found that is cheaper 
 
 - **Deployed scheme.** Only that the eight layers do not cancel against the tweak: $G(y)\oplus y$ at a secret random $y$ must look random (section 5.2). Every known attack on DES needs input and output of a DES word, or many texts under one key, and the scheme provides neither. The 56-bit key of DES is therefore not a weak point of the deployed scheme. For the same reason DES is not the source of the 512-bit level: a much simpler permutation in place of the eight layers would satisfy this one requirement as well. It would not give what section 5.7 lists besides: a linear map, for one, would let an attacker with known plaintext compute every mask, and would be no defence at all if a mask were repeated.
 - **Bare core.** That the 256 whitened DES words behave as independent random permutations. The real DES is believed to be good enough for that, and the attack of section 6.2 does not doubt it: the attack is generic and would work with any 64-bit block cipher in the same network, at a cost that grows with the key length of that cipher. A stronger cipher in place of DES would raise the guess from 120 bits; it would not remove the structure, which belongs to the word size and the swap.
-- **What DES costs.** Speed (about 13 MB/s, section 10), a 64-bit word that makes the core weak, and a primitive that no standard approves any more. What it gives is long study: unlike the construction around it, DES itself has been examined for half a century.
+- **What DES costs.** Speed (about 14 MB/s, section 10), a 64-bit word that makes the core weak, and a primitive that no standard approves any more. What it gives is long study: unlike the construction around it, DES itself has been examined for half a century.
 
 ## 12. Randomised cascades: Gaži and Tessaro, and what the theory says here
 
@@ -702,9 +702,9 @@ The rows marked *tools* were run with three programs in [tools/](tools/): [core_
 | 1 MiB file, key file | 0.09 s encrypt, 0.09 s decrypt |
 | 1 MiB file, phrase | 1.86 s encrypt, 2.05 GiB peak memory (1.8 s of it Argon2id) |
 | Small file, phrase, Argon2id against Argon2i (6 passes), Intel Core Ultra 7 265, Linux | 1.75 s against 7.50 s, 2.0 GiB peak memory for both |
-| 16 MiB file | 1.22 s encrypt, 1.23 s decrypt (about 13 MB/s); 2.01 s with the table-based DES of 5.02 |
+| 16 MiB file | 1.22 s encrypt, 1.23 s decrypt (about 14 MB/s); 2.01 s with the table-based DES of 5.02 |
 | OpenSSL 3.5.5 on the same CPU (AES-NI) | AES-256-CBC 1.8 GB/s, AES-256-GCM 9.2 GB/s |
-| One key guess on one core of the same CPU, [guess_cost.cpp](tools/guess_cost.cpp): an AES-256 trial (key expansion and one block with AES-NI intrinsics, eight keys interleaved, checked against OpenSSL); the tag check of a 600-byte file (HMAC-SHA-512 for the MAC key and for the tag, OpenSSL 3.5.5's SHA-512, checked against the program's `Hmac512`) | 12.5 ns; 1.49 µs |
+| One key guess on one core of the same CPU, [guess_cost.cpp](tools/guess_cost.cpp): an AES-256 trial (key expansion and one block with AES-NI intrinsics, eight keys interleaved, checked against OpenSSL); the tag check of a 600-byte file (HMAC-SHA-512 for the MAC key and for the tag, OpenSSL 3.5.5's SHA-512, checked against the program's `Hmac512`) | 12.6 ns; 1.48 µs |
 
 ## 15. References
 
