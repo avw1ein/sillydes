@@ -1,4 +1,4 @@
-# SillyDES 5.2.7
+# SillyDES 5.3.0
 
 Copyright (C) by Andy van Wezel, 1993 - 1994, 2026.
 Released under the MIT License (see [LICENSE](LICENSE)).
@@ -20,7 +20,9 @@ Released under the MIT License (see [LICENSE](LICENSE)).
 9. [Error levels](#9-error-levels)
 10. [Disclaimer](#10-disclaimer)
 
-What changed in each release is in [CHANGELOG.md](CHANGELOG.md). See also [VISUALIZATION.md](VISUALIZATION.md) for diagrams of one block going through the cipher, [ANALYSIS.md](ANALYSIS.md) for the security reasoning, [STRUCTURE.md](STRUCTURE.md) for the code layout, [TESTING.md](TESTING.md) for the tests and the CI, and [SECURITY.md](SECURITY.md) for the threat model and how to report a problem. The analysis in ANALYSIS.md was last done by Claude Fable 5.2 (Anthropic), working from the source code and from measurements that can be repeated (section 14 there); it is not an independent human review.
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md). See also [VISUALIZATION.md](VISUALIZATION.md) for diagrams of one block going through the cipher of format 5.3.0 and [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) for those of format 5.2.0, [STRUCTURE.md](STRUCTURE.md) for the code layout, [TESTING.md](TESTING.md) for the tests and the CI, and [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
+
+The security reasoning is in three documents: [ANALYSIS.md](ANALYSIS.md) for format 5.3.0 (AES-128 layers), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) for format 5.2.0 (DES layers), with the same section numbers in both, and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both formats. The analysis of both formats was last done by Claude Fable 5.2 (Anthropic), working from the source code and from measurements that can be repeated (section 14 of ANALYSIS.md and of ANALYSIS-5.2.0.md); it is not an independent human review.
 
 ---
 
@@ -32,23 +34,25 @@ SillyDES gives you a way to protect your data, whether you keep it at home or se
 
 It runs on Linux, macOS and Windows, on x86-64 and arm64, and a file made on one of them opens on all the others, with a key file or with a phrase typed in any language: the same phrase gives the same keys on every system. Section 1 shows how to get and build it on your system.
 
-The program uses the Data Encryption Standard (DES). See section 2 for the reasoning behind this choice.
+The program reads and writes two file formats, and both are fully supported. Format 5.3.0 is built on AES-128, the Advanced Encryption Standard with a 128-bit key, and is what encryption writes unless you ask for the other. Format 5.2.0 is built on the Data Encryption Standard (DES), the cipher that gives the program its name. Decryption needs no choice: a file says which format it is. See section 2 for the reasoning behind both choices.
 
-Every cryptographic algorithm in SillyDES is implemented in this repository from its published standard; the program links no cryptographic library. DES follows FIPS 46-3, SHA-512 FIPS 180-4, HMAC RFC 2104, BLAKE2b RFC 7693, Argon2id RFC 9106, and the CRC-32 is the IEEE 802.3 polynomial used by zlib. Each implementation is checked against the test vectors of its standard by the tests (`ctest`). The one piece of outside material is data: the Unicode tables behind the canonical form of a phrase (section 7), generated from the Unicode Character Database into a source file; the normalisation itself is implemented here too, from Unicode Standard Annex #15, and passes the complete conformance file of that standard. Only the composition of these pieces, the block expansion and the eight-layer DES construction described in section 4, is SillyDES's own.
+Every cryptographic algorithm in SillyDES is implemented in this repository from its published standard; the program links no cryptographic library. DES follows FIPS 46-3, AES-128 FIPS 197, SHA-512 FIPS 180-4, HMAC RFC 2104, BLAKE2b RFC 7693, Argon2i and Argon2id RFC 9106, and the CRC-32 is the IEEE 802.3 polynomial used by zlib. Each implementation is checked against the test vectors of its standard by the tests (`ctest`). AES-128 is implemented twice, with the same bytes as the result: as bitsliced code that runs on every CPU, and with the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses when the CPU it runs on has them. The one piece of outside material is data: the Unicode tables behind the canonical form of a phrase (section 7), generated from the Unicode Character Database into a source file; the normalisation itself is implemented here too, from Unicode Standard Annex #15, and passes the complete conformance file of that standard. Only the composition of these pieces is SillyDES's own: the block expansion and the eight-layer DES construction of format 5.2.0, and the quarter shuffle and the seven-layer AES-128 construction of format 5.3.0, both described in section 4.
 
 Features:
 
-- DES eight times over, with 2048-bit whitening between layers.
-- A 2048-bit tweak per block, so every block is encrypted by its own instance of the cipher.
+- Two file formats, both read and written: format 5.3.0 (AES-128 layers), the default on encryption, and format 5.2.0 (DES layers).
+- Format 5.3.0: AES-128 seven times over on a 512-bit block, with 512-bit whitening before every layer and after the last.
+- Format 5.2.0: DES eight times over, with 2048-bit whitening between layers.
+- A tweak per block that is as wide as the block (512 or 2048 bits), so every block is encrypted by its own instance of the cipher.
 - HMAC-SHA-512 authentication (512-bit key and tag), checked before decryption.
 - CRC-32 check on e-mail output.
-- Key phrase (Argon2id, or Argon2i on request, 2 GiB of memory, salted) or key file.
+- Key phrase (Argon2i, or Argon2id on request, 2 GiB of memory, salted) or key file; one key file serves both formats.
 - One phrase gives the same keys on every system, however it was typed (Unicode NFKC).
-- Constant-time DES: no key- or data-dependent memory access or branch during encryption.
-- Linux, macOS and Windows (x86-64 and arm64), one file format: files made on one system open on every other.
-- Self-contained: DES, SHA-512, HMAC, BLAKE2b, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
+- Constant-time AES-128 and DES: no key- or data-dependent memory access or branch during encryption.
+- Linux, macOS and Windows (x86-64 and arm64), the same two file formats: files made on one system open on every other.
+- Self-contained: AES-128, DES, SHA-512, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.
-- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 2 seconds. Encryption itself is slow, about 13 MB/s (section 2.5).
+- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.5 seconds, or about 2 seconds for a file made with Argon2id. Encryption itself is slow, about 54 MB/s in format 5.3.0 and about 14 MB/s in format 5.2.0 (section 2.5).
 
 ---
 
@@ -62,7 +66,7 @@ The first experiments with block expansion, the idea this project is built aroun
 
 Technology does not choose its users. Strong encryption protects people, and it can also shield people who do harm. That tension is why this section exists.
 
-If the estimates in [ANALYSIS.md](ANALYSIS.md) hold, opening a SillyDES file without the key costs at least as much as breaking AES-256 when the file was made with a key file of random keys; with a phrase, the phrase sets the limit (section 7). That strength comes from the 512-bit key of HMAC-SHA-512 and from giving every block its own instance of the cipher, not from the DES layers alone; these are estimates, not a review. Strength was the goal from the first version on, and for a long time I was not comfortable publishing a tool like this as a private person. With quantum computers on the horizon and encryption increasingly seen as a matter of human rights, I came to see it differently and decided to finish it and put it out.
+If the estimates in [ANALYSIS.md](ANALYSIS.md), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) hold, opening a SillyDES file of either format without the key costs at least as much as breaking AES-256 when the file was made with a key file of random keys; with a phrase, the phrase sets the limit (section 7). That strength comes from the 512-bit key of HMAC-SHA-512 and from giving every block its own instance of the cipher, not from the AES-128 or the DES layers alone; these are estimates, not a review. Strength was the goal from the first version on, and for a long time I was not comfortable publishing a tool like this as a private person. With quantum computers on the horizon and encryption increasingly seen as a matter of human rights, I came to see it differently and decided to finish it and put it out.
 
 ---
 
@@ -74,7 +78,7 @@ SillyDES has no dependencies. It needs only a C++11 compiler and CMake; it uses 
 
 **Download.** The [releases](https://github.com/avw1ein/sillydes/releases) after 5.2.0 carry a binary for each system: `sillydes-X.Y.Z-linux-x86_64`, `-linux-arm64`, `-macos-universal`, `-windows-x86_64.exe` and `-windows-arm64.exe`, with `SHA256SUMS`, an SBOM and an attestation for each; release 5.2.0 itself is a Linux x86-64 binary only. The Windows binaries are not signed with a certificate and the macOS binary is signed ad hoc and not notarized, so SmartScreen and Gatekeeper may warn about a downloaded copy; [SECURITY.md](SECURITY.md) says how to check a download. The Linux binaries are static: they run on any 64-bit Linux, whatever its C library. Or build it yourself, which takes a minute.
 
-**Build.** On every system the steps are the same three: configure, build, test (the tests need 2 GiB of free memory and take about a minute). The details differ:
+**Build.** On every system the steps are the same three: configure, build, test (the tests need 2 GiB of free memory and take about two minutes). The details differ:
 
 *Linux*
 
@@ -112,7 +116,11 @@ ctest --test-dir build -C Release --output-on-failure
 
 The program is `build\Release\sillydes.exe`. With MSYS2 (UCRT64 shell) use `cmake -S . -B build -G Ninja`, then `cmake --build build` and `ctest --test-dir build`; the program is `build/sillydes.exe`. Both are linked statically: no DLL needs to go with the program. The presets are for Unix-like shells; the commands above are what the project's tests on Windows run.
 
-**Systems and tests.** Every push is built and tested on all of these systems by the [build workflow](.github/workflows/build.yml), on GitHub's own runners: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files made on every system open on every other. A runner is a server image, not your computer, so what depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
+*AES instructions*
+
+On every system the build holds two implementations of AES-128: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DSILLYDES_HW_AES=OFF` to the configure command to build the bitsliced code only.
+
+**Systems and tests.** Every push is built and tested on all of these systems by the [build workflow](.github/workflows/build.yml), on GitHub's own runners: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files of both formats made on every system open on every other. A runner is a server image, not your computer, so what depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
 
 ### First run
 
@@ -132,12 +140,19 @@ For a quick e-mail-style demonstration:
 cat hello.txt
 ```
 
-`hello.txt`, `hello.sdes` and `sample.key` are ASCII files.
+`hello.txt`, `hello.sdes` and `sample.key` are ASCII files. `hello.sdes` is a message of format 5.2.0; the program reads that from the message, so the command names no format.
 
 For a quick demonstration in normal style, encrypt and decrypt a file:
 
 ```sh
 ./sillydes act=e in=myfile out=myfile.sdes key=sample.key
+./sillydes act=d in=myfile.sdes out=myfile.out key=sample.key
+```
+
+The first command writes format 5.3.0 (AES-128 layers). To write format 5.2.0 (DES layers), add the word `des`; the command that decrypts is the same for both:
+
+```sh
+./sillydes act=e in=myfile out=myfile.sdes key=sample.key des
 ./sillydes act=d in=myfile.sdes out=myfile.out key=sample.key
 ```
 
@@ -153,11 +168,53 @@ To get help:
 ./sillydes
 ```
 
-The file format has its own version, which changes less often than the program's. A format is named after the release that introduced it: the current format is 5.2.0, and every later release reads and writes it until the format itself changes (the [changelog](CHANGELOG.md) says for each release whether it did). That is why an e-mail message starts with `*BEGIN SillyDES 5.2.0 message` whichever release made it.
+### The command line
 
-Format 5.2.0 differs from 5.1.0 in one thing: the rules that turn a typed phrase into keys (section 7). They make a phrase give the same keys on every system, so that a file made on Linux opens on macOS and Windows and the other way round, and they are meant to stay as they are.
+```
+sillydes act=e|d|em|dm in=infile out=outfile phrase|key=keyfile [aes|des]
+         [argon2i|argon2id] [requirelock] [allowweak]
+```
 
-Files in older formats cannot be read, and releases before 5.2.0 cannot read this one. To keep a file of format 5.1.0, decrypt it with release 5.1.1 and encrypt it again; key files stay valid. Files made by the program under its former name, Odette, up to and including Odette 5.1.0, cannot be read either.
+Every run needs the first four: what to do (`act=e` encrypts, `act=d` decrypts, `act=em` and `act=dm` do the same in e-mail style, sections 5 and 6), the input file, the output file, and `phrase` or `key=` with a key file (section 7). The other four are optional words. The arguments may stand in any order, and each may be given once.
+
+| Word | Variable in the environment | Used when | What it does |
+|---|---|---|---|
+| `aes` | | encrypting | Writes format 5.3.0 (AES-128 layers). This is also what is written without a word. |
+| `des` | `SILLYDES_DES=1` | encrypting | Writes format 5.2.0 (DES layers). |
+| `argon2i` | `SILLYDES_ARGON2I=1` | encrypting with `phrase` | Derives the keys from the phrase with Argon2i (2 GiB, 6 passes, 4 lanes). This is also what happens without a word (section 7). |
+| `argon2id` | `SILLYDES_ARGON2ID=1` | encrypting with `phrase` | Derives the keys with Argon2id (2 GiB, 1 pass, 4 lanes), which is about four times faster (section 7). |
+| `requirelock` | `SILLYDES_REQUIRE_LOCK=1` | with `phrase`, both ways | Stops with error 15 if the 2 GiB of the phrase derivation cannot be locked in RAM (section 8). |
+| `allowweak` | `SILLYDES_ALLOW_WEAK=1` | encrypting with `des` | For research only, never for real data: accepts weak DES keys (section 7). |
+
+- A variable counts when its value is exactly `1`.
+- A word goes before a variable: `aes` writes format 5.3.0 when `SILLYDES_DES=1` is set, and `argon2id` gives Argon2id when `SILLYDES_ARGON2I=1` is set. When both `SILLYDES_ARGON2I=1` and `SILLYDES_ARGON2ID=1` are set and no word is given, Argon2i is used.
+- For `requirelock` and `allowweak` the word or the variable is enough.
+- `aes` together with `des`, or `argon2i` together with `argon2id`, is error 9.
+- `argon2i` or `argon2id` when encrypting with `key=` is error 10: there is no phrase. The two variables are ignored with `key=`.
+- `allowweak` when encrypting in format 5.3.0, that is without `des` and without `SILLYDES_DES=1`, is error 10: weak keys are a matter of DES. The variable `SILLYDES_ALLOW_WEAK=1` is ignored there.
+- Decryption needs none of the words. The file says which format it is and, for a phrase, which Argon2 variant made its keys; `aes`, `des`, `argon2i`, `argon2id` and `allowweak` given when decrypting change nothing.
+
+Section 9 lists the error levels.
+
+### The file formats
+
+A file format has its own version, which changes less often than the program's. A format is named after the release that introduced it, and later releases keep reading and writing it under that name (the [changelog](CHANGELOG.md) says for each release what it does with the formats). That is why an e-mail message starts with `*BEGIN SillyDES 5.2.0 message` or `*BEGIN SillyDES 5.3.0 message` whichever release made it. The program reads and writes two formats:
+
+| | Format 5.3.0 | Format 5.2.0 |
+|---|---|---|
+| Cipher | 7 layers of AES-128 on a 512-bit block | 8 layers of DES on a 2048-bit block |
+| Written | when nothing asks for the other, and with the word `aes` | with the word `des`, or with `SILLYDES_DES=1` in the environment |
+| Read | without a word | without a word |
+| A binary file starts with | the bytes `S`, `D`, 5, 48 | the bytes `S`, `D`, 5, 32 |
+| An e-mail message starts with | `*BEGIN SillyDES 5.3.0 message` | `*BEGIN SillyDES 5.2.0 message` |
+| Read by | release 5.3.0 and later | release 5.2.0 and later; a phrase file made with Argon2i by release 5.2.2 and later |
+| Smallest file | 216 bytes | 600 bytes |
+
+Both formats are fully supported, with a key file and with a phrase, in normal style and in e-mail style, and the same key file and the same phrase work for both. Format 5.2.0 is bit for bit what release 5.2.0 introduced. Neither format changes: a change to the bytes of a file or to their meaning is a format with a name of its own. Releases 5.2.0 to 5.2.7 stop with error 13 on a file of format 5.3.0, and with error 8 on an e-mail message of that format.
+
+The two formats turn a typed phrase into keys by the same rules (section 7). These rules are the one thing in which format 5.2.0 differs from 5.1.0. They make a phrase give the same keys on every system, so that a file made on Linux opens on macOS and Windows and the other way round, and they are meant to stay as they are.
+
+Files in formats older than 5.2.0 cannot be read, and releases before 5.2.0 read neither format. To keep a file of format 5.1.0, decrypt it with release 5.1.1 and encrypt it again; key files stay valid. Files made by the program under its former name, Odette, up to and including Odette 5.1.0, cannot be read either.
 
 ---
 
@@ -165,29 +222,35 @@ Files in older formats cannot be read, and releases before 5.2.0 cannot read thi
 
 ### 2.1 In short
 
-What you get, with a key file of random keys:
+What you get, with a key file of random keys, in either format:
 
 - **A 512-bit key.** The best approach known is to try every key: about 2^512 guesses, or about 2^256 steps on a quantum computer (Grover's algorithm). For AES-256 the figures are 2^256 and 2^128.
 - **Authentication.** A file that was changed, damaged or opened with the wrong key is refused before anything is decrypted.
-- **Expensive guessing.** One guess at a key file takes about 120 times as long as a guess at an AES-256 key; one guess at a phrase takes 2 GiB of memory and about 2 seconds (section 2.5).
+- **Expensive guessing.** One guess at a key file takes about 94 times as long as a guess at an AES-256 key in format 5.3.0 and about 120 times as long in format 5.2.0; one guess at a phrase takes 2 GiB of memory and about 7.5 seconds, or about 2 seconds when the file was made with Argon2id (section 2.5).
 
 What you pay:
 
-- **Speed.** About 13 MB/s, 100 to 700 times slower than AES on the same computer.
-- **Review.** SillyDES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and nobody else has reviewed the construction.
+- **Speed.** About 54 MB/s in format 5.3.0, 33 to 170 times slower than AES-256 on the same computer, and about 14 MB/s in format 5.2.0, 100 to 700 times slower.
+- **Review.** SillyDES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), not proofs, and nobody else has reviewed either construction.
 
-If you need a standard, reviewed cipher, use AES-256. Its 2^128 against a quantum computer is already beyond any foreseeable machine.
+If you need a standard, reviewed cipher, use AES-256. Its 2^128 against a quantum computer is already beyond any foreseeable machine. Format 5.3.0 has AES-128 in its layers, and that does not make it AES: the standard cipher is one step of it, and the construction around that step is SillyDES's own.
+
+Which format to write is your choice. Format 5.3.0 is what the program writes when nothing asks for the other: it is about four times as fast, its files are smaller (88 bytes of header and 1 to 64 bytes of padding, where format 5.2.0 has 280 and 1 to 256), and the theory sets a higher ceiling for its layers on their own (section 2.4). Format 5.2.0 is the DES construction that the project is named after, and its files open in releases before 5.3.0 as well (section 1 says in which). The strength of a file, the figures above, is the same for both.
 
 ### 2.2 Where the strength comes from
 
 Two things carry it:
 
-- **HMAC-SHA-512 under all 512 key bits.** From the 64 key bytes and the random salt of a file, HMAC-SHA-512 makes the whitening between the DES layers, a tweak for every block and the key of the authentication tag. Each of them depends on every key bit, so no part of the key can be tested on its own: a guess needs all 512 bits and is checked on the tag. The figure 2^512 is the key length of HMAC-SHA-512.
+- **HMAC-SHA-512 under all 512 key bits.** From the 64 key bytes and the random salt of a file, HMAC-SHA-512 makes the whitening between the layers, a tweak for every block and the key of the authentication tag, and in format 5.3.0 the seven AES keys as well. Each of them depends on every key bit, so no part of the key can be tested on its own: a guess needs all 512 bits and is checked on the tag. The figure 2^512 is the key length of HMAC-SHA-512.
 - **One cipher instance per block.** The tweak, the random salt and the random IV give every block of every file its own instance of the cipher, so an attacker never gets two blocks of one instance to compare. The stated strength depends on this rule, which is why no option switches the randomness off (section 4).
 
-### 2.3 Why DES, and what is done about its known downsides
+### 2.3 Why AES-128, why DES, and what is done about the known downsides of DES
 
-DES has been studied for almost fifty years, so its downsides are known precisely, and because of them no standard approves DES any more: FIPS 46-3 was withdrawn in 2005, and NIST disallows triple DES for encryption after 2023. SillyDES is built so that each of these downsides is mitigated:
+**Format 5.3.0: AES-128.** AES (FIPS 197) is the standard block cipher of today, and modern CPUs have instructions for it. AES-128 has a 128-bit key and a 128-bit block, where DES has 56 and 64 bits, and those two figures set the ceiling for what layers of a cipher can be shown to reach on their own: 128 + 128 = 256 bits for AES-128, 56 + 64 = 120 bits for DES (section 2.4). The layer cipher is AES-128 and not AES-256 because the key expansion of AES-256 has only 7 rounds for a key of 256 bits, where that of AES-128 has 10 rounds for 128 bits; it is a compromise for the hardware of the late 1990s ([ANALYSIS.md](ANALYSIS.md), section 11).
+
+The construction around AES-128 follows the same plan as the one around DES. A whitening sits on each side of every AES step, so no input or output of an AES step is ever visible. Every cipher instance encrypts one block. AES-128 runs on the AES instructions of the CPU, or as bitsliced code where the CPU has none: no memory access and no branch depends on the key or the data. The program refuses no AES key: the keys that section 7 calls weak are a matter of DES.
+
+**Format 5.2.0: DES.** DES has been studied for almost fifty years, so its downsides are known precisely, and because of them no standard approves DES any more: FIPS 46-3 was withdrawn in 2005, and NIST disallows triple DES for encryption after 2023. Format 5.2.0 is built so that each of these downsides is mitigated:
 
 | Known downside of DES | What SillyDES does about it |
 |---|---|
@@ -201,41 +264,70 @@ DES has been studied for almost fifty years, so its downsides are known precisel
 
 DES is also not a group: two DES encryptions in a row are in general not one DES encryption under a third key, so eight layers do not collapse into fewer.
 
-This does not make SillyDES an approved cipher: nothing built on DES can be, and the construction has had no outside review. [ANALYSIS.md](ANALYSIS.md), section 11, lists what is known about DES and what each property means here.
+This does not make SillyDES an approved cipher in either format. Nothing built on DES can be. AES-128 is approved, the seven layers that format 5.3.0 builds from it are not. Neither construction has had an outside review. [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md), section 11, lists what is known about DES and what each property means here; [ANALYSIS.md](ANALYSIS.md), section 11, does that for AES-128.
 
-### 2.4 What the DES layers add
+### 2.4 What the layers add
 
-The 2^512 comes from HMAC-SHA-512, not from DES. The eight DES layers with the block expansion still do three things ([ANALYSIS.md](ANALYSIS.md), section 5.7):
+The 2^512 comes from HMAC-SHA-512, not from AES-128 or DES. The layers, eight of DES with the block expansion in format 5.2.0 and seven of AES-128 with the quarter shuffle in format 5.3.0, still do three things (section 5.7 of [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) and of [ANALYSIS.md](ANALYSIS.md)):
 
 - **They are necessary.** The tweak is XORed in before and after the layers; with nothing between, the two would cancel and leave the plaintext.
-- **They are a second line of defence.** This is a fallback, not the strength of a SillyDES file, which is that of section 2.1. Used on their own as an ordinary block cipher, with one key for many blocks, the layers with the block expansion take about 2^120 DES operations and 2^45 chosen blocks to break, about 2^63 on a quantum computer (ANALYSIS.md, section 6.2); that is the cheapest attack found on them. It is more than triple DES (2^112) and less than AES-128 (2^128), and it is the most that the theory of DES cascades allows (ANALYSIS.md, section 12). SillyDES never uses the layers that way, but if a tweak were ever used twice, the data would still be behind a cipher of that strength.
-- **They keep the HMAC values out of sight.** Someone who knows the plaintext still never sees a whitening or a tweak, only what the DES layers make of them, so an attack on HMAC-SHA-512 that needs its outputs has nothing to start from. The one HMAC value that can be seen is the tag at the end of a file. The published attacks on HMAC-SHA-512 that cost less than trying every key give neither the key nor the content of a file. The ones that forge a tag need about 2^256 blocks of tagged messages under one key, with messages of the attacker's choice among them, and a file gives one tag, on a message that nobody can choose (ANALYSIS.md, section 5.8).
+- **They are a second line of defence.** This is a fallback, not the strength of a SillyDES file, which is that of section 2.1. It is about the layers used on their own as an ordinary block cipher, with one key for many blocks. SillyDES never uses the layers that way, but if a tweak were ever used twice, the data would still be behind that cipher.
+  - *Format 5.2.0.* The eight DES layers with the block expansion take about 2^120 DES operations and 2^45 chosen blocks to break, about 2^63 on a quantum computer (ANALYSIS-5.2.0.md, section 6.2); that is the cheapest attack found on them. It is more than triple DES (2^112) and less than AES-128 (2^128), and it is the most that the theory of DES cascades allows (ANALYSIS-5.2.0.md, section 12): 56 key bits and 64 block bits make 120, which is what tabulating DES costs.
+  - *Format 5.3.0.* For AES-128 the same theory sets the ceiling at 128 + 128 = 256 bits: 2^256 AES evaluations tabulate AES-128, and no construction from AES-128 can be proven beyond that (ANALYSIS.md, section 12.4). The design study of the seven layers with the quarter shuffle models AES-128 as a random permutation and counts over pairs of texts. It found nothing below the 2^512 texts that exist: telling the layers from a random permutation would take about 2^619 chosen texts of one instance, and key recovery through the first layer about 2^599.5. The one figure below 2^512 texts is key recovery through the last layer, 2^442.8 chosen texts with a guess of 640 bits, which is more work than the search for the 512-bit key (ANALYSIS.md, section 6.2). These are the cheapest attacks found on a construction that nobody has reviewed, not lower bounds.
+- **They keep the HMAC values out of sight.** Someone who knows the plaintext still never sees a whitening or a tweak, only what the layers make of them, so an attack on HMAC-SHA-512 that needs its outputs has nothing to start from. The one HMAC value that can be seen is the tag at the end of a file. The published attacks on HMAC-SHA-512 that cost less than trying every key give neither the key nor the content of a file. The ones that forge a tag need about 2^256 blocks of tagged messages under one key, with messages of the attacker's choice among them, and a file gives one tag, on a message that nobody can choose ([ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 5).
 
-The two parts cover each other: the tweak keeps the DES layers from ever seeing two related blocks, and the DES layers keep the tweak from ever being seen.
+The two parts cover each other: the tweak keeps the layers from ever seeing two related blocks, and the layers keep the tweak from ever being seen.
 
 ### 2.5 What "slow" means
 
 | | Cost | Who pays |
 |---|---|---|
-| Encrypting and decrypting | about 13 MB/s; AES has its own instructions in modern CPUs, DES has none | you. An attacker never runs the cipher, because a guess is checked on the tag |
-| One guess at a key file | about 1.5 microseconds for the tag check of the smallest file, about 120 times an AES-256 guess (ANALYSIS.md, section 5.4) | the attacker, a little: about 7 bits on top of the 512 |
-| One guess at a phrase | Argon2id with 2 GiB of memory and about 2 seconds, for every guess | the attacker, a lot. It is what protects a phrase, which holds far fewer bits than a key file (section 7) |
+| Encrypting and decrypting | about 54 MB/s in format 5.3.0 and about 14 MB/s in format 5.2.0; AES has its own instructions in modern CPUs, DES has none | you. An attacker never runs the cipher, because a guess is checked on the tag |
+| One guess at a key file | the tag check of the smallest file: about 1.2 microseconds in format 5.3.0, 94 times an AES-256 guess, and about 1.5 microseconds in format 5.2.0, about 120 times (section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md) | the attacker, a little: about 7 bits on top of the 512 (6.6 in format 5.3.0) |
+| One guess at a phrase | Argon2 with 2 GiB of memory, for every guess: about 7.5 seconds with Argon2i, which is the default, and about 2 seconds with Argon2id | the attacker, a lot. It is what protects a phrase, which holds far fewer bits than a key file (section 7) |
+
+Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 5.3.0 as the `ci` preset builds it:
+
+| | Format 5.3.0 | Format 5.2.0 |
+|---|---|---|
+| 1 MiB with a key file, each way | 0.03 s | 0.08 s |
+| 16 MiB with a key file, each way | 0.31 s, about 54 MB/s (0.90 s with the bitsliced AES code, `-DSILLYDES_HW_AES=OFF`) | 1.19 s, about 14 MB/s |
+| A phrase, default (Argon2i, 2 GiB, 6 passes, 4 lanes) | adds about 7.5 s | the same |
+| A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s | the same |
+| Peak memory with a phrase | 2.0 GiB | 2.0 GiB |
+| File for a message of 1 byte | 216 bytes = 88 header + 64 block + 64 tag | 600 bytes = 280 + 256 + 64 |
+| One key guess (the tag check of the smallest file) against an AES-256 trial of 12.6 ns | 1.18 µs, 94 times | 1.48 µs, about 120 times |
 
 ### 2.6 Limits
 
-The figures in this section are estimates from [ANALYSIS.md](ANALYSIS.md), not proofs, and the construction has not been reviewed by others. They hold for a key file of random keys; with a phrase, the phrase sets the strength (section 7).
+The figures in this section are estimates from [ANALYSIS.md](ANALYSIS.md), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), not proofs, and neither construction has been reviewed by others. They hold for a key file of random keys; with a phrase, the phrase sets the strength (section 7). The figures for the AES-128 layers on their own model AES-128 as a random permutation.
 
 ---
 
 ## 3. How does it work?
 
-Encryption is done in independent steps. Besides the DES steps there are block expansion steps. The block expansion steps widen the block to 2048 bits and spread every input bit over the whole block. They are keyless, so they do not add key strength.
+Encryption is done in independent steps. Besides the cipher steps, which run DES or AES-128 over every word of a wide block, there are keyless mixing steps, which carry what one word holds into the other words: the block expansion in format 5.2.0 and the quarter shuffle in format 5.3.0. The two formats follow the same plan and differ in the cipher, the width of the block and the mixing:
+
+| | Format 5.3.0 | Format 5.2.0 |
+|---|---|---|
+| Block | 512 bits: four words of 128 bits | 2048 bits: 32 words of 64 bits |
+| Cipher steps | 7, each AES-128 under one key on all four words | 8, each DES under one key on all 32 words |
+| Mixing steps | 6, the quarter shuffle, between the cipher steps | 8, the block expansion, before each cipher step |
+| Whitening | 8 values of 512 bits | 9 values of 2048 bits |
+| Tweak of a block | 512 bits | 2048 bits |
+| Keys of the cipher steps | seven 128-bit keys, made for every file from the 512 key bits and the salt | the eight 64-bit keys of the key file or of the phrase |
+
+**Format 5.2.0.** Besides the DES steps there are block expansion steps. The block expansion steps widen the block to 2048 bits and spread every input bit over the whole block. They are keyless, so they do not add key strength.
 
 Total encryption is performed on 2048-bit blocks. Standard DES uses 64-bit blocks and has a key space of 2^56. SillyDES uses eight 64-bit keys, 2^512 values in all (see section 2).
 
-Two more ingredients tie the DES steps together. Before each DES step, and once more after the last one, the whole 2048-bit block is XORed with a *whitening* value. The nine whitening values are fixed for one file: they are computed with HMAC-SHA-512 from all eight keys and the file's random salt. This means every bit of every key influences every step, including the eight parity bits per key that DES itself ignores, and two files encrypted with the same keys still use different whitening.
+**Format 5.3.0.** Total encryption is performed on 512-bit blocks: four words of 128 bits, the block of AES, which together are as long as one HMAC-SHA-512 output. Each AES step encrypts the four words with AES-128 under the key of that step. The quarter shuffle between two AES steps cuts every word into four pieces of 32 bits; a word keeps one piece and gets one from each of the other three words, so after it every word holds a part of all four. It is keyless, like the block expansion.
 
-On top of that, every 2048-bit block gets its own *tweak*, again an HMAC-SHA-512 of the keys, the salt and the block number. The tweak is XORed into the block before the sixteen steps and into the result afterwards. So no two blocks, within one file or across files, are ever encrypted by the same permutation, which is what rules out the usual block-matching attacks on a large file and is what the strength of the cipher depends on (section 2). The blocks are also chained (CBC) and the whole output is protected by an HMAC-SHA-512 tag, so a changed file is rejected rather than decrypted to garbage.
+The key is the same 512 bits as in format 5.2.0: the eight lines of a key file, or what the phrase derivation gives. HMAC-SHA-512 makes the seven AES keys from all 512 bits and the random salt of the file, so two files encrypted with the same key file share no AES key.
+
+**Both formats.** Two more ingredients tie the cipher steps together. Before each cipher step, and once more after the last one, the whole block is XORed with a *whitening* value as wide as the block. The whitening values, nine in format 5.2.0 and eight in format 5.3.0, are fixed for one file: they are computed with HMAC-SHA-512 from all key bits and the file's random salt. This means every bit of the key influences every step, including the eight parity bits per key that DES itself ignores, and two files encrypted with the same keys still use different whitening.
+
+On top of that, every block gets its own *tweak*, again an HMAC-SHA-512 of the keys, the salt and the block number. The tweak is XORed into the block before the steps of section 4 and into the result afterwards. So no two blocks, within one file or across files, are ever encrypted by the same permutation, which is what rules out the usual block-matching attacks on a large file and is what the strength of the cipher depends on (section 2). The blocks are also chained (CBC) and the whole output is protected by an HMAC-SHA-512 tag, so a changed file is rejected rather than decrypted to garbage.
 
 On completion of encryption, the result can be translated into Low-ASCII (e-mail style) using the following characters:
 
@@ -248,6 +340,10 @@ This makes the output file about 133% of the size of the input file. Very small 
 ---
 
 ## 4. The encryption scheme
+
+Sections 4.1 and 4.2 give the steps that one block goes through in each format; section 4.3 gives what is written to the file.
+
+### 4.1 Format 5.2.0 (DES layers)
 
 Encryption is performed in sixteen steps.
 
@@ -285,9 +381,69 @@ Step 16: Whitening 8, DES encryption with key8, then a final
          whitening 9.
 ```
 
-Each whitening is 2048 bits and is made from all eight keys and the salt with HMAC-SHA-512, so every bit of every key matters, including the bits that DES itself ignores, and two files made with the same key file share no whitening. The tweak of step 0 is made the same way from the keys, the salt and the block number. [VISUALIZATION.md](VISUALIZATION.md) draws these sixteen steps byte by byte.
+Each whitening is 2048 bits and is made from all eight keys and the salt with HMAC-SHA-512, so every bit of every key matters, including the bits that DES itself ignores, and two files made with the same key file share no whitening. The tweak of step 0 is made the same way from the keys, the salt and the block number. [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) draws these sixteen steps byte by byte.
 
-The output consists of: a 4-byte header (S, D, 5, 32: the file format's major version, then minor times 16 plus patch), the phrase hashing parameters (4 bytes: log2 of the memory in KiB, the passes, the lanes, and which Argon2 variant, 0 for Argon2id and 1 for Argon2i), the salt (16 bytes), the IV (256 bytes), the encrypted blocks, and a 64-byte HMAC-SHA-512 tag over all of it. The MAC key is 512 bits, taken from the same keys or phrase as the DES keys. Decryption checks the tag first and stops with error 13 if it does not match.
+### 4.2 Format 5.3.0 (AES-128 layers)
+
+Encryption is performed in thirteen steps.
+
+The block is 64 bytes: four words of 16 bytes, and a word is four pieces of 4 bytes (bytes 0 to 3, 4 to 7, 8 to 11 and 12 to 15 of the word, each one column of the AES state). The quarter shuffle moves piece p of word w to piece p of word w XOR p, for p and w from 0 to 3. Piece 0 stays where it is; piece 1 changes places between words 0 and 1 and between words 2 and 3, piece 2 between words 0 and 2 and between 1 and 3, piece 3 between words 0 and 3 and between 1 and 2. Every word keeps one piece and gets one from each of the other three words. Thus, to decrypt one word, you must include the other three words as well. The quarter shuffle is its own inverse.
+
+An AES step is AES-128 as FIPS 197 defines it, encrypting each of the four words under the key of that step. There is a quarter shuffle between the AES steps, none before the first and none after the last.
+
+```
+Step  0: Rounding the file size up to a multiple of 64 bytes.
+         The missing bytes (1 to 64) are filled up with random
+         information from the system random generator; the last
+         byte holds the masked length. Every 64-byte block is
+         then XORed with the previous ciphertext block (a random
+         64-byte IV for the first one) and with a 512-bit tweak
+         that is unique to that block, and goes through steps
+         1-13. The same tweak is XORed into the result. This is
+         Cipher Block Chaining (CBC) around the whole cipher,
+         with a different cipher instance for every block.
+Step  1: Whitening 1, AES-128 encryption with key1.
+Step  2: Quarter shuffle.
+Step  3: Whitening 2, AES-128 encryption with key2.
+Step  4: Quarter shuffle.
+Step  5: Whitening 3, AES-128 encryption with key3.
+Step  6: Quarter shuffle.
+Step  7: Whitening 4, AES-128 encryption with key4.
+Step  8: Quarter shuffle.
+Step  9: Whitening 5, AES-128 encryption with key5.
+Step 10: Quarter shuffle.
+Step 11: Whitening 6, AES-128 encryption with key6.
+Step 12: Quarter shuffle.
+Step 13: Whitening 7, AES-128 encryption with key7, then a final
+         whitening 8.
+```
+
+Every key of a file is made with HMAC-SHA-512 from K and the salt. K is 64 bytes: the eight keys of the key file in their order, or 64 bytes that Argon2 makes from the phrase and the salt. Each key has a label of its own, which starts with the name of the format:
+
+| Key | How it is made |
+|---|---|
+| AES key of step n (n = 1 to 7) | the first 16 bytes of HMAC-SHA-512 under K of `SillyDES 5.3.0 aes`, the salt and the byte n - 1 |
+| Mask key, 64 bytes | HMAC-SHA-512 under K of `SillyDES 5.3.0 mask` and the salt |
+| MAC key, 64 bytes | HMAC-SHA-512 under K of `SillyDES 5.3.0 mac` and the salt |
+| Mask of the length byte | the first byte of HMAC-SHA-512 under K of `SillyDES 5.3.0 pad` and the salt |
+| Whitening n (n = 1 to 8), 64 bytes | HMAC-SHA-512 under the mask key of `SillyDES 5.3.0 white` and the byte n - 1 |
+| Tweak of a block, 64 bytes | HMAC-SHA-512 under the mask key of `SillyDES 5.3.0 tweak` and the number of the block as 8 bytes, most significant first; the first block is number 0 |
+
+So every bit of K and every bit of the salt matters to every key, whitening and tweak, and two files made with the same key file share none of them. The last byte of the padding holds the number of data bytes in the last block (0 to 63) in its low six bits and two random bits above them, XORed with the mask of the length byte. [VISUALIZATION.md](VISUALIZATION.md) draws these thirteen steps and the way from the key file or the phrase to the keys.
+
+### 4.3 The file
+
+The output consists of: a 4-byte header (S, D, 5, and then 48 for format 5.3.0 or 32 for format 5.2.0: the file format's major version, then minor times 16 plus patch), the phrase hashing parameters (4 bytes: log2 of the memory in KiB, the passes, the lanes, and which Argon2 variant, 0 for Argon2id and 1 for Argon2i), the salt (16 bytes), the IV (one block: 64 bytes in format 5.3.0, 256 bytes in format 5.2.0), the encrypted blocks, and a 64-byte HMAC-SHA-512 tag over all of it. The MAC key is 512 bits, taken from the same keys or phrase as the keys of the cipher. Decryption reads the format from the first four bytes. It checks the tag before it decrypts anything and stops with error 13 if the tag does not match.
+
+| | Format 5.3.0 | Format 5.2.0 |
+|---|---|---|
+| Before the encrypted blocks | 88 bytes = 4 + 4 + 16 + 64 | 280 bytes = 4 + 4 + 16 + 256 |
+| Block | 64 bytes | 256 bytes |
+| Padding | 1 to 64 bytes | 1 to 256 bytes |
+| Tag | 64 bytes | 64 bytes |
+| File for a message of 1 byte | 216 bytes | 600 bytes |
+
+With a key file no phrase is hashed, and the four parameter bytes are 21, 1, 4, 0. With a phrase they are 21, 6, 4, 1 for Argon2i and 21, 1, 4, 0 for Argon2id.
 
 The salt and the IV come from the system random generator on every encryption; there is no option to choose or repeat them, and the program stops with error 14 if the generator fails. Encrypting the same file twice therefore gives two unrelated outputs. This is deliberate: it is what guarantees that no two blocks, in one file or across files, are ever encrypted by the same cipher instance.
 
@@ -297,19 +453,37 @@ The salt and the IV come from the system random generator on every encryption; t
 
 Encrypt whatever you like to transmit, using the `act=em` option. Copy the result into a message, and send the message. The recipient must export the message into a file, and decrypt that file using the `act=dm` option. SillyDES can search for the code in the file, since the code is encapsulated by identification lines.
 
+```sh
+./sillydes act=em in=letter.txt out=letter.sdes key=my.key
+./sillydes act=dm in=letter.sdes out=letter.txt key=my.key
+```
+
+`act=em` writes format 5.3.0; with the word `des` on the command line, or with `SILLYDES_DES=1` in the environment, it writes format 5.2.0, for example for a recipient whose release is older than 5.3.0. The identification lines name the format: `*BEGIN SillyDES 5.3.0 message` and `*END SillyDES 5.3.0 message`, or the same with 5.2.0. `act=dm` reads both and needs no word: the lines say which format the code is. If the lines name one format and the code between them is of the other, decryption stops with error 13. With `phrase` in the place of `key=`, the words `argon2i` and `argon2id` work as in normal style (section 7).
+
 SillyDES always writes the message with LF line endings, on every system. It reads it back however a mail program or an editor on another system saved it: with CR LF or CR line endings, with a byte order mark, as UTF-16 (with its byte order mark; this is what Windows PowerShell 5.1 writes with `>`), and with other text before and after it.
 
 ---
 
 ## 6. How to use SillyDES normal style
 
-Encrypt using the `act=e` option, and decrypt using the `act=d` option. The output file now contains High-ASCII and should be treated as binary data. Your own data is never translated either: a text file with CR LF line endings decrypts to exactly that file on every system, Windows included (the program opens files as bytes there, not as text). File names are given to the system as they are, never normalised; a name may hold any character the system allows.
+Encrypt using the `act=e` option, and decrypt using the `act=d` option. `act=e` writes format 5.3.0; with the word `des` on the command line, or with `SILLYDES_DES=1` in the environment, it writes format 5.2.0. `act=d` reads both and needs no word: the first four bytes of the file say which format it is.
+
+```sh
+./sillydes act=e in=myfile out=myfile.sdes key=my.key          # format 5.3.0 (AES-128 layers)
+./sillydes act=e in=myfile out=myfile.sdes key=my.key des      # format 5.2.0 (DES layers)
+./sillydes act=e in=myfile out=myfile.sdes phrase              # a phrase, through Argon2i
+./sillydes act=e in=myfile out=myfile.sdes phrase argon2id     # a phrase, through Argon2id
+./sillydes act=d in=myfile.sdes out=myfile.out key=my.key      # either format
+./sillydes act=d in=myfile.sdes out=myfile.out phrase          # either format, either Argon2 variant
+```
+
+The output file now contains High-ASCII and should be treated as binary data. Your own data is never translated either: a text file with CR LF line endings decrypts to exactly that file on every system, Windows included (the program opens files as bytes there, not as text). File names are given to the system as they are, never normalised; a name may hold any character the system allows.
 
 ---
 
 ## 7. Keys
 
-There are two sorts of keys: a key file with eight random keys, or a phrase from which the keys are derived. Everything that matters about choosing and handling them is in this section.
+There are two sorts of keys: a key file with eight random keys, or a phrase from which the keys are derived. Both work with both formats. Everything that matters about choosing and handling them is in this section.
 
 ### Key file
 
@@ -317,17 +491,28 @@ There are two sorts of keys: a key file with eight random keys, or a phrase from
 key=sample.key
 ```
 
-Examine the file `sample.key` to see how to construct a key file. It's an ASCII file with eight 64-bit keys in hexadecimal. Its lines may end in LF, CR LF or CR, and it may start with a byte order mark or be UTF-16 with one, as some editors and shells on other systems write it. Fill it with random values, for example from `/dev/urandom` (Linux, macOS) or a password manager; eight random keys give the cipher its full 512 bits. A key file written by Windows PowerShell 5.1 with `>` is UTF-16 with a byte order mark, which the program reads; so is one from PowerShell 7 (UTF-8) or a Windows editor.
+Examine the file `sample.key` to see how to construct a key file. It's an ASCII file with eight 64-bit keys in hexadecimal: eight lines of 16 hexadecimal digits, 64 bytes in all. There is one key file format, and the same key file serves both file formats. Format 5.2.0 uses the eight keys as the keys of its eight DES layers, and all 512 bits for the whitening, the tweak and the tag. Format 5.3.0 uses the 64 bytes as one 512-bit key of HMAC-SHA-512, from which the AES keys and every other key of a file are made (section 4.2). Its lines may end in LF, CR LF or CR, and it may start with a byte order mark or be UTF-16 with one, as some editors and shells on other systems write it. Fill it with random values, for example from `/dev/urandom` (Linux, macOS) or a password manager; eight random keys give the cipher its full 512 bits. A key file written by Windows PowerShell 5.1 with `>` is UTF-16 with a byte order mark, which the program reads; so is one from PowerShell 7 (UTF-8) or a Windows editor.
 
-**Weak keys.** DES has keys that behave badly because their round keys repeat: 4 weak keys (one round key; encrypting twice gives back the plaintext), 12 semi-weak keys (two round keys; six pairs that undo each other) and 240 keys with only four different round keys, each used four times, among them the 48 "possibly weak" keys of the published lists. The program refuses all 256 (an exhaustive search of the DES key schedule finds no other key with four or fewer round keys). DES ignores the lowest bit of every byte, so each of them has 256 spellings, and the program ignores those bits too. Encrypting with a key file in which one of the eight keys is such a key stops with level 16 before anything is written; the message does not say which key it was. The same check applies to the eight keys that a phrase gives, after the key derivation: the chance is about 2^-45 per file, and since every run uses a new salt the answer is to run again. **`allowweak` is for research only** (studying the cipher with weak keys, test vectors, reproducing an old file) and must never be used for data you want to protect. To use it, put the word `allowweak` on the command line (in any position, at most once) or set `SILLYDES_ALLOW_WEAK=1` in the environment (exactly `1`; either one is enough), with a key file or a phrase. Decrypting never checks: a file that was made with a weak key before this check existed, or with `allowweak`, opens without either. The whitening between the layers and the tweak depend on all 512 key bits, so a weak key does not make the cipher collapse (ANALYSIS.md section 5.3), but a key like that is never a good choice.
+**Weak keys.** This concerns format 5.2.0 only. AES-128 has no keys that the program refuses, so encrypting in format 5.3.0 has no such check, also when the key file holds one of the keys below. DES has keys that behave badly because their round keys repeat: 4 weak keys (one round key; encrypting twice gives back the plaintext), 12 semi-weak keys (two round keys; six pairs that undo each other) and 240 keys with only four different round keys, each used four times, among them the 48 "possibly weak" keys of the published lists. The program refuses all 256 (an exhaustive search of the DES key schedule finds no other key with four or fewer round keys). DES ignores the lowest bit of every byte, so each of them has 256 spellings, and the program ignores those bits too. Encrypting in format 5.2.0 with a key file in which one of the eight keys is such a key stops with level 16 before anything is written; the message does not say which key it was. The same check applies to the eight keys that a phrase gives, after the key derivation: the chance is about 2^-45 per file, and since every run uses a new salt the answer is to run again. **`allowweak` is for research only** (studying the cipher with weak keys, test vectors, reproducing an old file) and must never be used for data you want to protect. To use it, put the word `allowweak` on the command line (in any position, at most once) or set `SILLYDES_ALLOW_WEAK=1` in the environment (exactly `1`; either one is enough), with a key file or a phrase. The word belongs to `des`: when encrypting in format 5.3.0 it is error 10, and the variable is ignored there. Decrypting never checks: a file that was made with a weak key before this check existed, or with `allowweak`, opens without either. The whitening between the layers and the tweak depend on all 512 key bits, so a weak key does not make the cipher collapse ([ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) section 5.3), but a key like that is never a good choice.
 
 **NEVER use `sample.key` for real data.** It is published together with this program, so anyone can decrypt what you encrypt with it. It is meant for the demonstration in section 1 only.
 
 ### Phrase
 
-Put `phrase` on the command line instead of `key=` (and, if you want the program to refuse to run when the 2 GiB table could be swapped out, `requirelock` after it; section 8). The program prompts for a phrase of at least 20 characters; there is no upper limit. The keys are derived with Argon2id (RFC 9106), a slow function that needs 2 GiB of memory, and a random salt, so the same phrase gives different keys for every file and every guess costs an attacker that memory as well. If the machine cannot provide 2 GiB, the program stops with error 7 rather than running with less (section 9 says how each system decides that). Deriving the keys takes about 2 seconds on Linux and on a Mac with Apple silicon and 3 to 6 seconds on the other systems that have been measured (Windows, an Intel Mac); the same time passes again when a file is opened.
+Put `phrase` on the command line instead of `key=` (and, if you want the program to refuse to run when the 2 GiB table could be swapped out, `requirelock` after it; section 8). The program prompts for a phrase of at least 20 characters; there is no upper limit. The keys are derived with Argon2 (RFC 9106), a slow function that needs 2 GiB of memory, and a random salt, so the same phrase gives different keys for every file and every guess costs an attacker that memory as well. This is the same in both formats. If the machine cannot provide 2 GiB, the program stops with error 7 rather than running with less (section 9 says how each system decides that). The time that the derivation takes passes again when a file is opened.
 
-**Argon2i.** The default is Argon2id, which is what RFC 9106 recommends. Put the word `argon2i` on the command line when you encrypt (or set `SILLYDES_ARGON2I=1` in the environment; either one is enough) to use Argon2i instead: the same 2 GiB, but 6 passes. Argon2id reads memory at places that depend on the phrase during most of its run, and on a machine where other, untrusted code runs at the same time on the same processor (a shared server, a virtual machine on shared hardware, a CI runner, a workstation with other users) such a program can watch the processor cache and use what it sees to test guesses of the phrase. Argon2i addresses memory independently of the phrase from beginning to end, so there is nothing to watch; the price is a run about four times as long (7.5 seconds against 1.8 on a recent Linux PC, and again when the file is opened), and a somewhat weaker defence against attacks that trade time for memory, which the extra passes make up for (RFC 9106 section 7). On a machine that only you use, keep Argon2id. Argon2i does not help against whoever controls the machine itself (the administrator, the hypervisor), who can read the phrase and the table from memory, and the normalisation of a phrase with characters outside ASCII is not constant-time either, so use an ASCII phrase if this is your concern ([ANALYSIS.md](ANALYSIS.md) section 8). Which variant a file uses is written in its header and is checked with the rest of it, so opening a file takes no word and no variable (a word or a variable given when decrypting is ignored), and files made by 5.2.0 and 5.2.1 still open. Argon2i needs a program that has this feature: older releases stop with error 13 on such a file. With `key=` there is no Argon2i: the word is error 10 when encrypting, the variable is ignored.
+**Argon2i and Argon2id.** The program has two variants of Argon2, and a file says in its header which one made its keys:
+
+- **Argon2i** with 2 GiB of memory, 6 passes and 4 lanes. It is the default, in both formats. The word `argon2i` on the command line when you encrypt, or `SILLYDES_ARGON2I=1` in the environment, asks for it by name.
+- **Argon2id** with 2 GiB of memory, 1 pass and 4 lanes. It is about four times faster. To use it, put the word `argon2id` on the command line when you encrypt, or set `SILLYDES_ARGON2ID=1` in the environment (exactly `1`).
+
+A word goes before a variable, and when both variables are set and no word is given, Argon2i is used. `argon2i` together with `argon2id` is error 9.
+
+Deriving the keys with Argon2id takes about 2 seconds on Linux and on a Mac with Apple silicon and 3 to 6 seconds on the other systems that have been measured (Windows, an Intel Mac). Argon2i takes about four times as long: 7.5 seconds against 1.8 on a recent Linux PC.
+
+Argon2id reads memory at places that depend on the phrase during most of its run, and on a machine where other, untrusted code runs at the same time on the same processor (a shared server, a virtual machine on shared hardware, a CI runner, a workstation with other users) such a program can watch the processor cache and use what it sees to test guesses of the phrase. Argon2i addresses memory independently of the phrase from beginning to end, so there is nothing to watch; the price is the longer run, and less resistance to attacks that trade time for memory, which the extra passes make up for (RFC 9106 section 7). Argon2id is what RFC 9106 recommends, and on a machine that only you use, where no such program runs, `argon2id` saves the time. Argon2i does not help against whoever controls the machine itself (the administrator, the hypervisor), who can read the phrase and the table from memory, and the normalisation of a phrase with characters outside ASCII is not constant-time either, so use an ASCII phrase if this is your concern ([ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) section 8).
+
+Which variant a file uses is written in its header and is checked with the rest of it, so opening a file takes no word and no variable (a word or a variable given when decrypting is ignored). A file of format 5.2.0 whose keys were made with Argon2i opens in release 5.2.2 and later; releases 5.2.0 and 5.2.1 stop with error 13 on it, and they open a file of format 5.2.0 made with `argon2id`. With `key=` there is no phrase to derive keys from: `argon2i` and `argon2id` are error 10 when encrypting, the variables are ignored.
 
 On a terminal the phrase is read with the echo off and, when encrypting, asked twice; from a pipe or a file it is read as it comes, and in a Windows console as Unicode text.
 
@@ -349,7 +534,7 @@ Where a phrase is piped in, the pipe decides whether it arrives intact:
 - **Windows terminals:** the console is supported (tested through a pseudo-console, which Windows Terminal uses as well). A terminal that presents standard input as a plain pipe (for example mintty without a pseudo-console) shows the phrase as it is typed and does not ask twice; the keys are still right.
 - In a Windows console, Ctrl+Z at the start of a line ends the input, as Ctrl+D does in a Unix terminal; either gives error 10 when no phrase was typed.
 
-Characters assigned in Unicode after version 18.0.0 are not folded, and the folding stays as it is for the whole of format 5.2.0.
+Characters assigned in Unicode after version 18.0.0 are not folded, and the folding stays as it is for the whole of formats 5.2.0 and 5.3.0.
 
 **The phrase is the weak point of the system, because a person chooses it.** The cipher cannot be stronger than the phrase, and a phrase a person can remember follows the patterns of a language, which is exactly what a guessing program tries first: ordinary text carries only 1 to 1.5 bits per character, so a 20-character sentence is worth 20 to 30 bits and even a long one stays far below the cipher. Typing errors, reuse of a phrase from elsewhere, and writing it down where it can be found are the other usual ways a phrase fails, and no cipher fixes them.
 
@@ -361,7 +546,7 @@ Characters assigned in Unicode after version 18.0.0 are not folded, and the fold
 | 256 bits | 39 | 43 | 64 | 20 |
 | 512 bits (the cipher's ceiling) | 78 | 86 | 128 | 40 |
 
-Against a quantum computer the effective strength of a phrase halves (Grover's algorithm): for 128 bits of post-quantum security take the 256-bit row, for the cipher's full post-quantum level the 512-bit row. Details are in [ANALYSIS.md](ANALYSIS.md), section 8. If you must rely on memory alone, use a long sentence that exists nowhere else, and treat it as the weaker option it is.
+Against a quantum computer the effective strength of a phrase halves (Grover's algorithm): for 128 bits of post-quantum security take the 256-bit row, for the cipher's full post-quantum level the 512-bit row. Details are in [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 8. If you must rely on memory alone, use a long sentence that exists nowhere else, and treat it as the weaker option it is.
 
 ### Handling
 
@@ -374,7 +559,7 @@ Against a quantum computer the effective strength of a phrase halves (Grover's a
 
 ## 8. Intramural security
 
-This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. SillyDES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. The DES layers are bitsliced, so their running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, see the remark in [ANALYSIS.md](ANALYSIS.md), section 8.
+This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. SillyDES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. The DES layers are bitsliced, and the AES-128 layers run on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so their running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see the remark in [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 8.
 
 What the program does about crash dumps and other processes differs per system. All of it is best effort: a failing call is ignored and the program carries on, and none of it is a boundary against an administrator or root, who can read any process.
 
@@ -408,14 +593,14 @@ The program can generate sixteen error levels. You can use these in a shell scri
 | 6 | Input file and output file must differ. |
 | 7 | Not enough memory; phrase mode needs 2 GiB free (see below). |
 | 8 | Can't find beginning of code. |
-| 9 | Duplicate argument on command line. |
-| 10 | Argument missing on command line (also `argon2i` when encrypting with `key=`, where there is no phrase), or no usable phrase (too short, not valid UTF-8, or with a control character; also when the input ends before a phrase was typed). |
+| 9 | Duplicate argument on command line; also `aes` together with `des`, and `argon2i` together with `argon2id`. |
+| 10 | Argument missing on command line (also `argon2i` or `argon2id` when encrypting with `key=`, where there is no phrase, and `allowweak` when encrypting without `des` or `SILLYDES_DES=1`, where there are no DES keys), or no usable phrase (too short, not valid UTF-8, or with a control character; also when the input ends before a phrase was typed). |
 | 11 | Can't find end of code. |
 | 12 | CRC error, e-mail style only. |
-| 13 | Authentication failed: wrong key, or data damaged or altered. |
+| 13 | Authentication failed: wrong key, or data damaged or altered, or not a file of format 5.2.0 or 5.3.0; in e-mail style also when the lines around the code name one format and the code is of the other. |
 | 14 | System random generator failed. |
 | 15 | The 2 GiB table could not be locked in RAM, and `requirelock` or `SILLYDES_REQUIRE_LOCK=1` is given (section 8). |
-| 16 | One of the eight DES keys (from the key file or from the phrase) is weak, and neither `allowweak` nor `SILLYDES_ALLOW_WEAK=1` (both for research only) is given; encryption only (section 7). |
+| 16 | One of the eight DES keys (from the key file or from the phrase) is weak, and neither `allowweak` nor `SILLYDES_ALLOW_WEAK=1` (both for research only) is given; encryption in format 5.2.0 only (section 7). |
 
 **Level 7** is decided before the memory is taken, from what is free and from the limits set on the process: on Linux the `MemAvailable` of the kernel and the `ulimit -v` and `-d` limits; on Windows the smaller of the free physical memory, the free commit limit and the memory limit of a job object the program runs in; on macOS the free, inactive and purgeable pages, which is an estimate (a heavily loaded Mac may report too little although macOS would have swapped; then error 7 is a false alarm, and closing something helps). The program never runs with less and never lets the system kill it for lack of memory. Level 4 on Windows also covers an argument that is not valid UTF-16.
 
@@ -423,9 +608,9 @@ The program can generate sixteen error levels. You can use these in a shell scri
 
 ## 10. Disclaimer
 
-SillyDES performs a DES8 encryption (works on 2048-bit blocks) on text files or executables. Intramural security is not trivial.
+SillyDES encrypts text files or executables in one of two formats. Format 5.2.0 performs a DES8 encryption (works on 2048-bit blocks). Format 5.3.0 performs an encryption with seven AES-128 layers (works on 512-bit blocks). Intramural security is not trivial.
 
-The Data Encryption Standard (DES) was issued by the U.S. National Bureau of Standards.
+The Data Encryption Standard (DES) was issued by the U.S. National Bureau of Standards. The Advanced Encryption Standard (AES) was issued by the U.S. National Institute of Standards and Technology.
 
 SillyDES is free of charge, and provided as is. Andy van Wezel makes no claims and offers no warranties of any sort with SillyDES. Andy van Wezel also assumes no responsibility for any sort of damage resulting from apparent or actual use of SillyDES. The user accepts all responsibility for the use and distribution of the program. In some countries there are laws concerning encryption.
 

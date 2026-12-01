@@ -13,28 +13,40 @@ SillyDES is a one-person project with no independent review. Expect a reply, not
 
 ## What is supported
 
-The latest release and `main`. Files of format 5.2.0 are what every release since 5.2.0 reads and
-writes; a change of the format is announced in the [changelog](CHANGELOG.md) and breaks older files
-on purpose, so a security fix that needs one will say so.
+The latest release and `main`. The program reads and writes two file formats, and both are
+supported: format 5.3.0 (AES-128 layers), which every release since 5.3.0 reads and writes and which
+is what encryption writes unless `des` or `SILLYDES_DES=1` asks for the other, and format 5.2.0 (DES
+layers), which every release since 5.2.0 reads and writes. Decryption needs no word: a file says
+which format it is. Neither format changes: a change to the bytes of a file or to their meaning is a
+format with a name of its own, announced in the [changelog](CHANGELOG.md), so a security fix that
+needs one will say so.
 
 ## What SillyDES is meant to protect
 
-A file at rest, against someone who gets the encrypted file and has no key: 2048-bit blocks of
-eight DES layers with a whitening and a per-block tweak, HMAC-SHA-512 over everything (checked
-before anything is decrypted), and, in phrase mode, Argon2id with 2 GiB of memory and a random
-salt. [ANALYSIS.md](ANALYSIS.md) gives the reasoning and the measurements. **The strength figures
-are estimates. The construction has not been reviewed by others, and it is not a
-standard.**
+A file at rest, against someone who gets the encrypted file and has no key: in format 5.3.0
+512-bit blocks of seven AES-128 layers, in format 5.2.0 2048-bit blocks of eight DES layers, in
+both with a whitening and a per-block tweak, HMAC-SHA-512 over everything (checked before anything
+is decrypted), and, in phrase mode, Argon2i (or Argon2id on request) with 2 GiB of memory and a
+random salt. [ANALYSIS.md](ANALYSIS.md) for format 5.3.0, [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md)
+for format 5.2.0 and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both give the
+reasoning and the measurements. **The strength figures are estimates. Neither construction has been
+reviewed by others, and neither is a standard.**
 
-The strength rests on two things: HMAC-SHA-512 with a 512-bit key, which makes the whitening, the
-tweak and the authentication key, and a tweak, salt and IV that are never used twice, so that every
-block has its own instance of the cipher. The eight DES layers without them are below AES-128
-(ANALYSIS.md, section 6.2). The program draws the salt and the IV itself for every file and has no
-option to fix them; code that reuses the cipher core without the tweak, or with a fixed salt or IV,
-is outside what is described here.
+The strength rests on two things, in both formats: HMAC-SHA-512 with a 512-bit key, which makes the
+whitening, the tweak and the authentication key (and in format 5.3.0 the AES keys), and a tweak,
+salt and IV that are never used twice, so that every block has its own instance of the cipher. The
+eight DES layers without them are below AES-128 (ANALYSIS-5.2.0.md, section 6.2). For the seven
+AES-128 layers without them the design study, which models AES-128 as a random permutation, found
+nothing below the 2^512 texts that exist except key recovery through the last layer, with 2^442.8
+chosen texts and a guess of 640 bits, which is more work than the search for the 512-bit key
+(ANALYSIS.md, section 6.2); these are the cheapest attacks found, not lower bounds. The program
+draws the salt and the IV itself for every file and has no option to fix them; code that reuses the
+cipher core of either format without the tweak, or with a fixed salt or IV, is outside what is
+described here.
 
  If you need a reviewed cipher, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed
-library.
+library. Format 5.3.0 has AES-128 in its layers, and that does not make it one: the construction
+around AES-128 is SillyDES's own.
 
 ## What it does not protect against
 
@@ -42,8 +54,9 @@ library.
   stronger than it. Use a random string from a password manager, or a key file with eight random
   keys (README, section 7).
 - **Weak DES keys that you allowed.** The program refuses weak and semi-weak DES keys, and the other
-  keys with at most four round keys, when encrypting. `allowweak` and `SILLYDES_ALLOW_WEAK=1` switch that
+  keys with at most four round keys, when encrypting in format 5.2.0. `allowweak` and `SILLYDES_ALLOW_WEAK=1` switch that
   off and are for research only: never use them for data you want to protect (README, section 7).
+  Format 5.3.0 has no DES keys and no such check.
 - **Someone who can run code as you, or as an administrator or root.** That person can read the
   process's memory, the file you typed the phrase into, the plaintext before and after. The
   measures against debuggers and dumps (README, section 8) are mitigations, not boundaries; on
@@ -54,16 +67,18 @@ library.
   limit allows 2 GiB on Linux the table is a `memfd_secret` mapping, which is never swapped and
   blocks hibernation while it exists; `requirelock` on the command line, or `SILLYDES_REQUIRE_LOCK=1`, makes the program stop (error 15)
   when it cannot lock the table.
-- **Timing and cache observation on a shared machine.** The DES layers, the MAC compare and the key
-  file decoding are free of secret-dependent branches and addresses (checked with Valgrind, a
+- **Timing and cache observation on a shared machine.** The DES layers, the AES-128 layers (the
+  bitsliced code and the AES instructions of the CPU), the MAC compare and the key file decoding
+  are free of secret-dependent branches and addresses (checked with Valgrind, a
   disassembly report and a timing test; measured, not proved). Argon2id reads memory at
   data-dependent addresses in its second half, by design (RFC 9106), and the normalisation of a
   phrase outside ASCII is not constant-time either. A local observer on the same machine could use
-  both to test phrase guesses offline. If other, untrusted code runs on the processor you encrypt
-  on (a shared server, a virtual machine on shared hardware, a CI runner), encrypt with `argon2i`
-  on the command line or `SILLYDES_ARGON2I=1` and an ASCII phrase: Argon2i addresses memory
-  independently of the phrase. It takes about four times as long, and it is no defence against a
-  host that can read the process's memory. Opening a file needs no option.
+  both to test phrase guesses offline. Argon2i addresses memory independently of the phrase, and it
+  is what the program derives the keys of a phrase with unless `argon2id` on the command line or
+  `SILLYDES_ARGON2ID=1` asks for Argon2id. If other, untrusted code runs on the processor you encrypt
+  on (a shared server, a virtual machine on shared hardware, a CI runner), encrypt without those
+  and with an ASCII phrase. Argon2i takes about four times as long as Argon2id, and it is no
+  defence against a host that can read the process's memory. Opening a file needs no option.
 - **Look-alike phrases.** Different characters that look alike (straight and curly quotes, a Latin
   and a Cyrillic letter) give different keys, and a shell that changes the encoding of a phrase
   before the program sees it (Windows PowerShell 5.1 turns every non-ASCII character into `?`)
@@ -71,6 +86,14 @@ library.
 - **Deletion.** The original file stays where it is.
 
 ## What has not been verified
+
+No part of SillyDES has been reviewed by anyone outside the project. That holds for format 5.3.0
+as it does for format 5.2.0: the AES-128 code (bitsliced, and with the AES instructions of the CPU),
+the seven layers with the quarter shuffle, the key derivation of the format and the format itself
+are this project's own work, like the DES code and the DES construction. The tests check the AES-128
+code against the vectors of FIPS 197 and SP 800-38A and the two implementations against each other,
+and the keys, the cipher and the files of the format against known answers; they do not show that
+the construction is sound.
 
 Named, because a test machine cannot show them (details in [TESTING.md](TESTING.md), section 8):
 
@@ -88,7 +111,10 @@ Named, because a test machine cannot show them (details in [TESTING.md](TESTING.
 - that BTI is enforced on Linux arm64: the marker is in the file, whether the kernel maps it `PROT_BTI` is not observed;
 - the data-independent timing mode on Windows on arm64: it is switched on by trying the instruction (Windows reports no
   feature bit) and the runner's CPU, which has it, shows the bit set; a Windows arm64 CPU without the feature has not been
-  seen, where the program is meant to skip the mode silently.
+  seen, where the program is meant to skip the mode silently;
+- the program on a CPU without AES instructions: every test machine has them. The bitsliced AES-128 code is tested in
+  every build, and a build without the code for the instructions (`-DSILLYDES_HW_AES=OFF`) runs the whole suite on it;
+  that a normal build finds no instructions on such a CPU and takes the bitsliced code has not been seen.
 
 ## Verifying a download
 

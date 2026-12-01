@@ -2,13 +2,141 @@
 
 All notable changes to SillyDES, newest first. Every release says whether the **file format**
 changed, because that decides whether files written by one release can be read by another.
-The format is named after the release that introduced it (currently 5.2.0); see section 1 of the
-[README](README.md).
+A format is named after the release that introduced it. The program reads and writes two: format
+5.3.0 (AES-128 layers), which encryption writes by default, and format 5.2.0 (DES layers); see
+section 1 of the [README](README.md).
 
 Maintainers: add the entry for a release here before tagging it. The release workflow publishes
 the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
+
+**File format: 5.3.0 added; 5.2.0 unchanged.** The program reads and writes two formats. Format
+5.3.0 (AES-128 layers) is what encryption writes unless the word `des` or `SILLYDES_DES=1` asks for
+format 5.2.0 (DES layers), which stays bit for bit the format of release 5.2.0 and stays read and
+written. Decryption needs no word: the file says which format it is. Files of format 5.3.0 open in
+5.3.0; releases 5.2.0 to 5.2.7 stop on them with error 13, and with error 8 on their e-mail text.
+Files of format 5.2.0 written by 5.2.7 and by 5.3.0 open in each other, with a key file or a phrase.
+One thing differs in what a 5.2.0 file made by 5.3.0 looks like: a phrase goes through Argon2i unless
+`argon2id` asks for Argon2id, so the KDF variant byte in the header of a phrase file is that of
+Argon2i by default. Releases from 5.2.2 on open such a file; 5.2.0 and 5.2.1 stop on it with error
+13 and open one made with `argon2id`. Key files stay valid, and one key file serves both formats.
+
+### Added
+
+- **Format 5.3.0**, with AES-128 in the place of DES. Its core is seven AES-128 layers on a 512-bit
+  block of four 128-bit words, one AES key for a layer, with a 512-bit whitening before every layer
+  and after the last, and the quarter shuffle between the layers: a word is four pieces of 4 bytes,
+  the columns of its AES state, and piece p of word w goes to piece p of word w XOR p. Around the core
+  stands the scheme of format 5.2.0: CBC with a per-block XEX tweak, a random salt and IV for every
+  file, an HMAC-SHA-512 tag that is checked before anything is decrypted, and Argon2 for a phrase.
+  The file has an 88-byte header (the magic `S`, `D`, 5, 48, the four KDF bytes, the salt of 16 bytes
+  and an IV of 64 bytes), blocks of 64 bytes with 1 to 64 bytes of padding, and a 64-byte tag: 216
+  bytes for a message of one byte, where format 5.2.0 has 600. The e-mail text starts with
+  `*BEGIN SillyDES 5.3.0 message`. The format is frozen: a change to it is a format with a name and a
+  magic of its own. README sections 3 and 4 describe it.
+- The keys of format 5.3.0. K is the 64 bytes of the key file, or 64 bytes of Argon2 output for a
+  phrase. The seven AES keys, the mask key (which keys the whitening and the tweak), the MAC key and
+  the mask of the length byte are each HMAC-SHA-512 under K of a label of their own and the salt, so
+  every one of them depends on all 512 key bits and no two files share one. The key file is the one of
+  format 5.2.0: eight lines of 16 hexadecimal digits. AES-128 has no key that the program refuses.
+- AES-128 (FIPS 197), implemented in this repository in two ways that give the same bytes: bitsliced
+  code without a memory access or a branch on the key or the data, for every CPU, and code for the AES
+  instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64; on Linux,
+  macOS and Windows). The program takes the instructions when the CPU it runs on has them. The CMake
+  option `SILLYDES_HW_AES` (default `ON`) builds the code for the instructions; `OFF` builds the
+  bitsliced code only.
+- The command-line words `aes` and `des` when encrypting: `aes` writes format 5.3.0, `des` (or
+  `SILLYDES_DES=1` in the environment, exactly `1`) writes format 5.2.0. A word goes before the
+  variable, and `aes` together with `des` is error 9.
+- The command-line word `argon2id` (or `SILLYDES_ARGON2ID=1`, exactly `1`) when encrypting with
+  `phrase`: Argon2id with 2 GiB, 1 pass and 4 lanes. A word goes before a variable; when
+  `SILLYDES_ARGON2I=1` and `SILLYDES_ARGON2ID=1` are both set and no word is given, Argon2i is used.
+  `argon2i` together with `argon2id` is error 9, and `argon2id` with `key=` when encrypting is error
+  10, as `argon2i` is.
+- The command line takes one word of each of four optional kinds after the four that every run needs:
+  `aes` or `des`, `argon2i` or `argon2id`, `requirelock`, `allowweak`.
+- `test/format-5.3.0/` holds files of format 5.3.0 that every release must keep decrypting, next to
+  `test/format-5.2.0/`, which is untouched.
+- Analysis tools. `tools/aes_structure.cpp` measures the structure of the AES core on the cipher of
+  the program and runs under the target `check_analysis` (`-DSILLYDES_ANALYSIS_TOOLS=ON`) next to the
+  tools for format 5.2.0. `tools/guess_cost.cpp` (`-DSILLYDES_GUESS_COST=ON`) times the tag check of
+  the smallest file in both formats against an AES-256 trial: 94 times as long in format 5.3.0 and
+  about 120 times in format 5.2.0. The design study behind the choice of the core, `tools/mix_*.cpp`
+  with `tools/mix_study.h`, compares three keyless mixings on a block of four 128-bit words for 2 to
+  10 layers and runs under the target `check_design`. None of them is part of a normal build.
+
+### Changed
+
+- Encryption writes format 5.3.0 when neither a word nor `SILLYDES_DES=1` asks for a format.
+- A phrase goes through Argon2i (2 GiB, 6 passes, 4 lanes) unless `argon2id` or `SILLYDES_ARGON2ID=1`
+  asks for Argon2id, in both formats. Argon2i addresses the 2 GiB table independently of the phrase;
+  it takes about four times as long as Argon2id (7.5 s against 1.8 s on one Linux PC), when
+  encrypting and again when the file is opened. The word `argon2i` and `SILLYDES_ARGON2I=1` ask for
+  the default by name. Decryption reads the variant from the header and needs no word.
+- `allowweak` belongs to `des`. The check for weak DES keys (error 16) is a check of format 5.2.0;
+  the word `allowweak` when encrypting in format 5.3.0 is error 10, and `SILLYDES_ALLOW_WEAK=1` is
+  ignored there.
+- Error 13 is also what a file gets whose first four bytes are the magic of neither format, and an
+  e-mail text whose lines name one format while the container between them is of the other. Its
+  message names both formats.
+- The usage text describes both formats, the words and the variables.
+- The SBOM names both file formats.
+
+### Tests
+
+- Unit tests of AES-128: both S-box circuits on all 256 bytes, the vectors of FIPS 197 and of
+  SP 800-38A, the bitsliced code against the AES instructions on random keys and blocks, and
+  decryption as the inverse of encryption.
+- Unit tests of format 5.3.0: known answers for the keys, one core block, the tweak, three blocks in
+  CBC and the quarter shuffle; the padding; every key bit and every salt bit changes every key; what
+  the destructors of the cipher and of the key material leave; cut and damaged containers. The known
+  answers pin the format.
+- End-to-end tests run in both formats: round trips around the block sizes of both, the words and
+  the variables with every combination that is an error, a wrong key and a wrong phrase, and the
+  e-mail text of both formats with lines and containers that disagree.
+- Fixtures of format 5.3.0 in `test/format-5.3.0/`: `hello.bin` (key file), `hello-phrase.sdes` and
+  `hello-utf8-phrase.sdes` (Argon2i) and `hello-argon2id-phrase.sdes`. The fixtures of format 5.2.0
+  and `hello.sdes` are unchanged, and the tests decrypt them next to those of format 5.3.0.
+- Constant-time checks cover AES-128 (key schedule and layer, bitsliced and with the AES
+  instructions), the key derivation of format 5.3.0 from a key file and from a phrase, the whitening,
+  one core block, the quarter shuffle, CBC with the padding, and sealing and opening a container. The
+  branch report covers `Aes128`, `SillyAesCipher`, `quarter_shuffle` and `pad64`, and the
+  `constant-time` workflow also runs on changes to `src/aes*` and `src/sillyaes_cipher.*`.
+- The residue scan of the exited process runs in both formats. For format 5.3.0 it looks for what is
+  derived for one file: AES keys, their round keys in the form of the bitsliced code and of the AES
+  instructions, the mask key and its keyed HMAC state, the MAC key, whitening values, the tweak of the
+  first block, and with a phrase the 64 bytes of Argon2 output.
+- Interchange between the systems is tested in both formats: the seven builds of the `build`
+  workflow and the big-endian build make files of format 5.3.0 and of format 5.2.0 and open those of
+  all the others, and the check insists on the format of each file.
+- The job `portable-aes` of the `build` workflow builds with `-DSILLYDES_HW_AES=OFF` and runs the
+  whole suite, so the bitsliced AES-128 is tested end to end on runners whose CPUs all have the AES
+  instructions.
+
+### Documentation
+
+- The analysis is three documents. [ANALYSIS.md](ANALYSIS.md) treats format 5.3.0 and its AES core,
+  [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) format 5.2.0 and its DES core, with the same section numbers
+  in both, and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) what holds for both formats: the attacker
+  models, the argument for whitening and tweak from all key bits, key search, HMAC-SHA-512, the mode,
+  the phrase and Argon2, and the references.
+- What the analysis finds for format 5.3.0: a file costs about 2^512 operations to open without the
+  key, 2^256 on a quantum computer, as in format 5.2.0; that is the key length of HMAC-SHA-512. For
+  the seven AES-128 layers on their own, with one key for many blocks, the design study, which models
+  AES-128 as a random permutation, found nothing below the 2^512 texts that exist except key recovery
+  through the last layer, with 2^442.8 chosen texts and a guess of 640 bits. The theory of cascades
+  sets the ceiling of what can be proven for AES-128 at 256 bits, against 120 for DES. These are the
+  cheapest attacks found on a construction that nobody has reviewed, not lower bounds.
+- ANALYSIS.md section 11 treats AES-128 as the layer cipher and says why it is AES-128 and not
+  AES-256: the key expansion of AES-256 has only 7 rounds for a key of 256 bits, where that of AES-128
+  has 10 rounds for 128 bits.
+- The pictures are two documents: [VISUALIZATION.md](VISUALIZATION.md) for format 5.3.0 and
+  [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) for format 5.2.0.
+- README, SECURITY.md, STRUCTURE.md and TESTING.md describe both formats. README section 1 has the
+  command line with every word and variable and a table of the two formats, section 2 says why the
+  layer cipher is AES-128 and gives the measured speeds and sizes of both formats, and section 4 gives
+  the steps and the key derivation of format 5.3.0.
 
 ## [5.2.7] - 2026-11-28
 
@@ -18,17 +146,17 @@ documentation.
 
 ### Documentation
 
-- [ANALYSIS.md](ANALYSIS.md) section 5.8 lists the published attacks on HMAC-SHA-512, generic ones and
+- [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) section 5 lists the published attacks on HMAC-SHA-512, generic ones and
   those on SHA-512 itself, with what each costs and needs, and sets them against what a file gives an
   attacker: one tag per file, on a message that nobody can choose. The cheapest one that reaches the
-  content of a file is the key search of section 5.4. README section 2.4 refers to it.
-- ANALYSIS.md section 15 lists the papers, books and standards that the analysis cites, with the
-  sections that cite them, and in 15.3 the four statements that name no work, with what is known of
+  content of a file is the key search of section 4. README section 2.4 refers to it.
+- ANALYSIS-COMMON.md section 11 lists the papers, books and standards that the analysis cites, with the
+  sections that cite them, and in 11.3 the four statements that name no work, with what is known of
   each: quantum claw finding, the DES key search of 1999, the DES keys with few round keys, and
   Welch's t-test.
 - ANALYSIS.md opens with a table of contents that links to every section and subsection.
-- In ANALYSIS.md every citation in sections 1 to 14 links to its entry in section 15.
-- ANALYSIS.md has DES itself and the theory of randomised cascades as sections 11 and 12, followed by the
+- In ANALYSIS.md every citation in sections 1 to 14 links to its entry in ANALYSIS-COMMON.md section 11.
+- ANALYSIS-5.2.0.md has DES itself and the theory of randomised cascades as sections 11 and 12, followed by the
   recommendations (section 13) and the experiments (section 14). The references to them in the other
   documents, in the build and in the analysis tools follow.
 
@@ -58,7 +186,7 @@ documentation and a benchmark tool.
 
 ### Documentation
 
-- [ANALYSIS.md](ANALYSIS.md) gives the time of one key guess: the tag check of the smallest file takes
+- [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) gives the time of one key guess: the tag check of the smallest file takes
   about 120 times as long as an AES-256 trial, about 7 bits on a classical key search (sections 1, 5.4
   and 10.3). The new tool [guess_cost.cpp](tools/guess_cost.cpp) (`-DSILLYDES_GUESS_COST=ON`, target
   `guess_cost`; x86-64 with AES-NI and the OpenSSL 3 development files of the system) measures it.
@@ -76,7 +204,7 @@ documentation and a third analysis tool.
 
 ### Documentation
 
-- [ANALYSIS.md](ANALYSIS.md) says what the nibble swaps are worth to the core on its own: the amount and
+- [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) says what the nibble swaps are worth to the core on its own: the amount and
   the kind of data that an attacker needs of one instance, not computing time or memory (sections 1, 5.7
   and 12.3). That data is a number of blocks under one instance, not the size of a file: a file of any size
   gives each instance one block.
@@ -84,9 +212,9 @@ documentation and a third analysis tool.
   permutation with about 2^45 chosen blocks, and key recovery with about 2^45 chosen blocks and about 2^120
   DES operations for each layer, about 2^63 on a quantum computer. That is below AES-128 and out of reach in
   practice. The last layer and the swap before it map two words onto two words, so two blocks that agree in
-  two ciphertext words show which first-layer guess is right (ANALYSIS.md, section 6.2; README, section 2).
+  two ciphertext words show which first-layer guess is right (ANALYSIS-5.2.0.md, section 6.2; README, section 2).
   The program never uses the layers this way, and nothing in the program or the file format changes.
-- ANALYSIS.md section 12.4 treats the wide block and the limit of 2^120 DES operations that the theory of
+- ANALYSIS-5.2.0.md section 12.4 treats the wide block and the limit of 2^120 DES operations that the theory of
   cascades sets: no construction from DES passes it, no other theory found gives a wide block more, and
   the best attack found on the layers costs about that much.
 - The analysis check (`-DSILLYDES_ANALYSIS_TOOLS=ON`, target `check_analysis`) has a third program,
@@ -123,7 +251,7 @@ this release also has documentation and two tools.
 
 ### Added
 
-- [ANALYSIS.md](ANALYSIS.md) covers DES itself (section 11) and the theory of key-length extension by
+- [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) covers DES itself (section 11) and the theory of key-length extension by
   randomised cascades, from Gazi and Tessaro (EUROCRYPT 2012) onwards (section 12). What it finds:
   - a file costs about 2^512 operations to open without the key, 2^256 on a quantum computer. This is
     the key length of HMAC-SHA-512, which makes the whitening, the tweak and the authentication key;
@@ -132,8 +260,8 @@ this release also has documentation and two tools.
     uses them that way: the tweak and the random salt and IV give every block its own instance of the
     cipher, and that rule is what the strength depends on;
   - a cascade of DES cannot be proven stronger than about 2^120 DES operations, however long it is.
-- `tools/core_structure.cpp` and `tools/core_model.cpp`, the measurements behind section 6.2 of the
-  analysis, with the CMake option `SILLYDES_ANALYSIS_TOOLS`, the target `check_analysis` and the test
+- `tools/core_structure.cpp` and `tools/core_model.cpp`, the measurements behind section 6.2 of
+  ANALYSIS-5.2.0.md, with the CMake option `SILLYDES_ANALYSIS_TOOLS`, the target `check_analysis` and the test
   `analysis_check`. They are not part of a normal build.
 
 ### Changed
@@ -161,7 +289,7 @@ key file or a phrase, except an Argon2i file (new in this release), which 5.2.1 
   command-line word `argon2i` (or `SILLYDES_ARGON2I=1`, exactly `1`) when encrypting with `phrase`.
   Argon2i addresses the 2 GiB table independently of the phrase, so a cache observer learns nothing
   from the key derivation, where Argon2id reads memory at phrase-dependent places (README section 7,
-  ANALYSIS section 8). It uses 6 passes, 2 GiB and 4 lanes and takes about four times as long (7.5 s
+  ANALYSIS-COMMON section 8). It uses 6 passes, 2 GiB and 4 lanes and takes about four times as long (7.5 s
   against 1.8 s on one Linux PC). Argon2id stays the default. Decryption needs neither word nor
   variable: the variant is header byte 7, which was reserved and zero, so no file changes. A key file
   has no Argon2i: the word is error 10 with `key=` when encrypting, the variable is ignored. The command

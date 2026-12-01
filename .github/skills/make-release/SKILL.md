@@ -17,39 +17,54 @@ If you change this procedure, change both.
 
 ## Two versions, never mix them up
 
-[src/version.h](../../../src/version.h) holds both:
+[src/version.h](../../../src/version.h) holds the program version and, for every file format, a name
+and a magic:
 
-| | Program version | File format version |
+| | Program version | File format versions |
 |---|---|---|
-| Constant | `PACKAGE_VERSION` | `FORMAT_NAME` (`"SillyDES 5.2.0"`) and `MAGIC` (`'S','D', major, minor*16+patch`) |
-| Meaning | The release you are making | The on-disk container, the e-mail tags, the key/whitening/tweak/MAC labels, and the rules that turn a phrase into bytes (with their Unicode tables) |
-| Changes | Every release | Only when files written by one release cannot be read by another |
+| Constant | `PACKAGE_VERSION` | For each format a name and a magic (`'S','D', major, minor*16+patch`): `FORMAT_NAME_520` (`"SillyDES 5.2.0"`) with `MAGIC_520`, and `FORMAT_NAME_530` (`"SillyDES 5.3.0"`) with `MAGIC_530` |
+| Meaning | The release you are making | The on-disk container of a format, its e-mail tags, its key, whitening, tweak and MAC labels, and the rules that turn a phrase into bytes (with their Unicode tables) |
+| Changes | Every release | Never. A format that exists stays as it is; a release can add a format next to the others |
 | Named after | The release | The release that *introduced* the format; later releases keep that name |
 | Git tag | `vX.Y.Z` | none |
 
+The program reads and writes two formats, and both are fully supported: format 5.2.0 (DES layers) and
+format 5.3.0 (AES-128 layers). `DEFAULT_FORMAT` in [src/common.h](../../../src/common.h) is the one
+that encryption writes when neither the word `aes` nor `des` (nor `SILLYDES_DES=1`) asks: format 5.3.0.
+Decryption takes the format from the file. `FORMAT_NAME` in `version.h` is the name from which the code
+of format 5.2.0 builds its labels.
+
 Facts that follow from this:
 
-- A **patch release never changes the format** (for minor and major ones it is the user's decision).
-  The default for "do not update the file format" is: edit `PACKAGE_VERSION` only, and leave
-  `FORMAT_NAME`, `MAGIC`, `hello.sdes`, `test/format-*` and every test expectation alone.
-- Example: program 5.1.1 read and wrote format **5.1.0**, so its e-mail messages started with
-  `*BEGIN SillyDES 5.1.0 message`; a later 5.2.1 still writes `*BEGIN SillyDES 5.2.0 message`.
-  That is correct, not a stale string.
-- If `test_e2e` fails on the format fixtures during a release that was not meant to change the format,
-  the format *was* changed by accident. Stop and tell the user; do not regenerate fixtures to make
-  the test pass.
-- `FORMAT_NAME` is hashed into the keys. Changing it makes every existing file unreadable.
+- A **patch release never adds a format and never changes one** (adding one in a minor or major
+  release is the user's decision). The default for "do not update the file format" is: edit
+  `PACKAGE_VERSION` only (and the release that the usage-text test expects, section 3), and leave every
+  format name and magic, `DEFAULT_FORMAT`, `DEFAULT_KDF`, `hello.sdes`, `test/format-*` and every other
+  test expectation alone.
+- Example: program 5.2.7 writes e-mail messages that start with `*BEGIN SillyDES 5.2.0 message`.
+  Program 5.3.0 writes that line when asked for `des` and `*BEGIN SillyDES 5.3.0 message` otherwise,
+  and so does a later 5.3.1. That is correct, not a stale string.
+- **A new format is added next to the older ones, which stay readable and writable.** Format 5.2.0
+  stays bit for bit what it is. Format 5.3.0 is frozen: a change to it needs a new format name and
+  magic. Nothing that changes the bytes of a file is done under the name of a format that exists.
+- **The fixtures are never regenerated:** `hello.sdes` and `test/format-5.2.0/` (format 5.2.0) and
+  `test/format-5.3.0/` (format 5.3.0). If `test_e2e` fails on them, or a stored known answer of
+  `test_primitives` fails, a format *was* changed by accident. Stop and tell the user; do not
+  regenerate a fixture or update an answer to make the test pass.
+- The name of a format is hashed into its keys. Changing it makes every existing file of that format
+  unreadable.
 - The canonical form of a phrase (`canonical_phrase` in `src/text.cpp`) and the Unicode tables in
-  `src/unicode_tables.h` decide which keys a phrase gives, so they belong to the format. Never run
-  the target `regenerate_unicode` (it regenerates the tables) in a release that keeps the format; `test_primitives`
+  `src/unicode_tables.h` decide which keys a phrase gives, so they belong to every format. Never run
+  the target `regenerate_unicode` (it regenerates the tables); `test_primitives`
   fails on changed tables, and that failure means the same as a failing fixture.
-- `MAGIC[3]` is `minor*16+patch`, so minor and patch of a format number must each be 0-15.
-- A format change can be prepared ahead of its release. Compare `FORMAT_NAME` in the tree with the
-  last release (`git show vPREV:src/version.h`): if they differ, the release you are making
-  introduces that format. Its version must then equal the format's number, the work of the appendix
-  is already done (check it: fixtures in `test/format-N/`, no stale `SillyDES OLD`, `ctest --preset ci`), and
-  what is left is section 3, with release notes that start by saying the format is new and which
-  release converts older files. Format 5.2.0 was prepared this way, before release 5.2.0.
+- Byte 3 of a magic is `minor*16+patch`, so minor and patch of a format number must each be 0-15.
+- A format can be added ahead of its release. Compare the format names in the tree with the last
+  release (`git diff vPREV -- src/version.h`): a `FORMAT_NAME_N` that the last release does not have
+  means that the release you are making introduces format N. Its version must then equal the format's
+  number, the work of the appendix is already done (check it: fixtures in `test/format-N/`,
+  `ctest --preset ci`), and what is left is section 3, with release notes that start by saying that
+  format N is added, that the older formats are unchanged, and which releases cannot read its files.
+  Format 5.2.0 was prepared this way before release 5.2.0, and format 5.3.0 before release 5.3.0.
 
 ## 1. Find out what you need (ask what is missing)
 
@@ -60,19 +75,22 @@ Determine these before touching anything. Take them from the request; ask the us
    last tag (`git describe --tags --abbrev=0`; also `git ls-remote --tags origin`). The tag will be
    `vX.Y.Z` and must equal `v` + `PACKAGE_VERSION`: the workflow refuses a mismatch. If the user gives
    only "patch/minor/major", compute it and confirm it.
-2. **Does the file format change?** Ask if not stated. "Do not update the file format" means no.
-   A format change is a big step (it breaks all existing files): if it is yes, read the appendix
-   first, and confirm the new format name with the user (normally the release version).
+2. **Does the release add a file format?** Ask if not stated. "Do not update the file format" means
+   no. A new format is a big step (a cipher, a magic, fixtures, an analysis; releases before it cannot
+   read its files): if it is yes, read the appendix first, and confirm the name of the format with the
+   user (normally the release version). A format that exists is never changed. Whether `DEFAULT_FORMAT`
+   or `DEFAULT_KDF` changes is a question of its own, and also the user's decision.
 3. **Source.** "Latest on master" means the default branch, which is **`main`** here (check with
    `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`). Releases are made only from
    the tip of the default branch after `git fetch origin`; if the user names another branch or
    commit, ask.
-4. **Release notes.** They live in `CHANGELOG.md` (step 3, item 4); the workflow publishes the
+4. **Release notes.** They live in `CHANGELOG.md` (step 3, item 5); the workflow publishes the
    section of the version as the GitHub Release text and stops if it is missing. Write the entry from
    `git log --oneline vPREV..HEAD`, grouped by what matters to a user (Security, Added, Changed,
    Fixed, Documentation), and show it to the user if they want to word it themselves. Every entry
-   begins with a bold line saying whether the file format changed; for a format change it must say
-   that files from earlier releases cannot be read.
+   begins with a bold line on the file formats, as the sections of the earlier releases do: unchanged,
+   or which format is added. For an added format it must say that the older formats are unchanged and
+   still read and written, and which earlier releases cannot read the files of the added one.
 5. **Go-ahead for the irreversible part** (step 5 below). If the request already says to publish,
    proceed after a one-paragraph summary; otherwise ask once, stating version, format decision and
    the commit SHA.
@@ -92,33 +110,45 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
 - If CI on `HEAD` is red, in progress or missing, do not release: look at
   `gh run view --log-failed`, fix or ask.
 - Review what changed since the last release: `git log --oneline vPREV..HEAD` and
-  `git diff --stat vPREV..HEAD -- src`. For a release that must not change the format, look
-  specifically at `container.*`, `keys.*`, `kdf.*`, `sillydes_cipher.*`, `des.*`, `sha512.*`,
-  `blake2b.*`, `armor.*`, `text.*`, `unicode_tables.h`, `version.h` and the constants in `common.h` (`SALT_LEN`, `IV_LEN`,
-  `HDR_LEN`, `TAG_LEN`, `DEFAULT_KDF`). A change there that alters bytes on disk is a format change;
-  refactors and memory hygiene are not. When in doubt, ask.
+  `git diff --stat vPREV..HEAD -- src`. For a release that must not change a format, look
+  specifically at `container.*`, `keys.*`, `kdf.*`, `sillydes_cipher.*`, `des.*`, `sillyaes_cipher.*`,
+  `aes*`, `sha512.*`, `blake2b.*`, `armor.*`, `text.*`, `unicode_tables.h`, `version.h`, the table of the
+  formats in `common.cpp` (`FORMATS`: name, magic, block, IV and header length of each) and the constants
+  in `common.h` (`SALT_LEN`, `TAG_LEN`, `NL`, `AES_LAYERS`). A change there that alters the bytes on
+  disk of a format is a change to that format, which no release makes (it needs a format of its own, see
+  the appendix): stop and tell the user. Refactors and memory hygiene are not such a change. `DEFAULT_FORMAT`,
+  `DEFAULT_KDF` and `KEYFILE_KDF` change no format but change what the program writes when nothing asks:
+  they move only on the user's decision, with a line in the changelog. When in doubt, ask.
 
-## 3. Prepare the release commit (no format change)
+## 3. Prepare the release commit (no format added)
 
 1. In `src/version.h` set `PACKAGE_VERSION "X.Y.Z"`. Nothing else in that file.
 2. Update the **program version in the document titles** (line 1 of each):
    `README.md` (`# SillyDES X.Y.Z`), `STRUCTURE.md` (`# SillyDES X.Y.Z: software structure and flow`),
-   `ANALYSIS.md` (`# Mathematical analysis of SillyDES X.Y.Z`), `TESTING.md` (`# SillyDES X.Y.Z: tests, verification and CI`)
-   and `VISUALIZATION.md` (`# SillyDES X.Y.Z in pictures: ...`).
-3. Leave every other `5.2.0` alone: those name the *format* (the labels `SillyDES 5.2.0 white/tweak/mac`
-   in `ANALYSIS.md`, `STRUCTURE.md` and `VISUALIZATION.md`, the cipher names in the `ANALYSIS.md`
-   tables, the README paragraph on the file format, `hello.sdes`, `test/format-5.2.0/`, and
-   the strings in `test/test_e2e.cpp`). Check afterwards:
+   `TESTING.md` (`# SillyDES X.Y.Z: tests, verification and CI`), and every analysis and picture
+   document whose first line has `SillyDES X.Y.Z` (`head -n 1 ANALYSIS*.md VISUALIZATION*.md` shows
+   them). `format X.Y.Z` in a title names a format and stays.
+3. Set the release in the one test that expects it: the usage-text check in the function `formats` of
+   `test/test_e2e.cpp` looks for `SillyDES X.Y.Z` in the banner. `ctest` fails until it names the new
+   version.
+4. Leave every other `5.2.0` and `5.3.0` alone: those name a *format* (the labels
+   `SillyDES 5.2.0 white/tweak/mac` and `SillyDES 5.3.0 aes/mask/mac/pad/white/tweak` in the analysis
+   documents, `STRUCTURE.md` and the picture documents, the cipher names in the analysis tables, what
+   the README says about the file formats, `hello.sdes`, `test/format-5.2.0/`, `test/format-5.3.0/`,
+   and the other strings in `test/test_e2e.cpp` and `test/test_primitives.cpp`). Check afterwards:
    ```sh
    grep -rn "SillyDES [0-9]\+\.[0-9]\+\.[0-9]\+" --include='*.md' --include='*.h' --include='*.cpp' --include='*.sh' . | grep -v '^./.git/'
    ```
-   Every hit must be either one of the five new titles or a format reference.
-4. Add the `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` below `## [Unreleased]` (move anything
+   Every hit must be one of the new titles, the usage-text check or a format reference. A program
+   version that is also the number of a format (5.3.0) cannot be told from it by the pattern: read
+   each hit.
+5. Add the `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` below `## [Unreleased]` (move anything
    that is listed under Unreleased into it) and update the compare links at the end of the file.
    Test the extraction the workflow uses:
    `awk -v v=X.Y.Z '/^## \[/ { on = (index($0, "## [" v "]") == 1); next } on { print }' CHANGELOG.md`
-5. Nothing else carries the version: the usage banner and the SBOM read `PACKAGE_VERSION`.
-6. Verify exactly as CI does, from a clean tree (the 2 GiB phrase tests need the memory):
+6. Nothing else carries the version: the usage banner and the SBOM read `PACKAGE_VERSION`.
+7. Verify exactly as CI does, from a clean tree (the 2 GiB phrase tests need the memory; about two
+   minutes):
    ```sh
    rm -rf build
    cmake --preset ci
@@ -129,7 +159,7 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
    `build/ci/sillydes` with no arguments must print the new version. Check the SBOM's
    `metadata.component.version` in `build/ci/sillydes.cdx.json`. The build directory is git-ignored;
    never commit anything from it.
-7. Commit only the intended files with a message such as `Release X.Y.Z` (add the co-author trailer
+8. Commit only the intended files with a message such as `Release X.Y.Z` (add the co-author trailer
    if the rules you work under require it). The commit must contain no unrelated changes.
 
 ## 4. Push the commit and wait for CI
@@ -146,7 +176,7 @@ bug: the residue test once failed on every other attempt because of its own harn
 When re-running to check for flakiness, read each attempt's own result with
 `gh api repos/avw1ein/sillydes/actions/runs/$id/attempts/N --jq .conclusion`; `gh run view` shows a stale
 attempt right after a rerun. Fix forward with a normal commit. Do not tag until the `build` workflow
-(all of its jobs: Linux, macOS, Windows, the interop and big-endian jobs) is green on the release commit.
+(all 23 of its jobs: Linux with `portable-aes`, macOS, Windows, the interop and big-endian jobs) is green on the release commit.
 Then run the release workflow by hand on `main` as a dry run (`gh workflow run release.yml --ref main`,
 then `gh run watch`): it does everything but attest and publish, and a failure on one of the five
 targets (a new compiler warning on Ubuntu 22.04, a runner label that went away) is better found
@@ -186,12 +216,11 @@ Do the two attestation commands for each of the five binaries, or at least for o
 A release has two attestations for each binary. Without a predicate type `gh` checks the build
 provenance; the SBOM attestation needs its type named. Releases 5.1.1 and 5.2.0 have the SBOM
 attestation only, so for them the first command ends in `HTTP 404`, which says nothing about the
-release. The provenance step has never run on a tag yet (a dry run skips it): if it fails in the first release
-that has it, nothing is published yet (section 7). `gh attestation` needs gh 2.49 or newer; Ubuntu's own package
+release. A dry run skips the provenance step: if it fails on the tag, nothing is published yet (section 7). `gh attestation` needs gh 2.49 or newer; Ubuntu's own package
 is older (the packages of cli.github.com are current).
 
-Report to the user: the release URL, the commit SHA, the SHA-256 of each binary, and whether the format
-changed. Clean up the temp directory.
+Report to the user: the release URL, the commit SHA, the SHA-256 of each binary, and whether a format
+was added. Clean up the temp directory.
 
 ## 7. When something goes wrong
 
@@ -208,53 +237,90 @@ changed. Clean up the temp directory.
 - A tag whose name is not `v<number>.<number>.<number>` does not trigger the workflow (the old tag
   `v5.03` is such a tag; `v5.1.0` predates the workflow and was published by hand).
 
-## Appendix: a release that changes the file format
+## Appendix: a release that adds a file format
 
-Only on explicit instruction. It breaks every existing file, so treat it like a major event.
-What counts: the cipher, padding, header layout, what the MAC covers, the meaning of the KDF
-parameter bytes, the Argon2/KDF construction, the labels, the e-mail encoding, or which bytes a
-phrase becomes (`canonical_phrase`, the Unicode tables).
+Only on explicit instruction. A format that exists is never changed: its files stay readable and
+writable, its code, labels and magic stay as they are, and its fixtures are never regenerated. What
+cannot be done under the name of a format that exists, and so needs a format of its own: a change to
+the cipher, the key derivation, the padding, the header layout, what the MAC covers, the meaning of
+the KDF parameter bytes, the Argon2/KDF construction, the labels, the e-mail encoding, or which bytes
+a phrase becomes (`canonical_phrase`, the Unicode tables). Format 5.2.0 (DES layers) stays bit for bit
+what it is, and format 5.3.0 (AES-128 layers) is frozen: a change to either is a new format with a
+name and a magic of its own.
 
-Let `N` be the new format name's number (normally the release version, e.g. `5.2.0`).
+Let `N` be the number of the new format (normally the release version, e.g. `5.3.0`). Format 5.3.0
+was added this way; the commits `3960e07` (two formats in the program), `074dc32` (the cipher and its
+keys) and `4390013` (the default, the fixtures, both formats end to end) show every step.
 
-1. `src/version.h`: set `PACKAGE_VERSION`, `FORMAT_NAME "SillyDES N"` and
-   `MAGIC = { 'S', 'D', major, (minor << 4) | patch }` together (5.2.0 is `{ 'S','D', 5, 0x20 }`).
-2. Build the **previous release's** binary to be able to read the old fixtures:
-   `git worktree add /tmp/sillydes-old vPREV`, then build it the way that release is built: `make -C /tmp/sillydes-old` and the binary is `/tmp/sillydes-old/sillydes` for releases up to 5.2.0 (they have a Makefile), `(cd /tmp/sillydes-old && cmake --preset ci && cmake --build --preset ci)` and the binary is `/tmp/sillydes-old/build/ci/sillydes` for later ones. Remove the worktree after.
-3. Regenerate the fixtures with the new build, from the same plaintext (`test_e2e` expects it to start with
-   `Hello,`):
+1. `src/version.h`: set `PACKAGE_VERSION`, and add `FORMAT_NAME_N "SillyDES N"` with
+   `MAGIC_N = { 'S', 'D', major, (minor << 4) | patch }` (5.2.0 is `{ 'S','D', 5, 0x20 }`, 5.3.0 is
+   `{ 'S','D', 5, 0x30 }`). Leave the names and magics that are there.
+2. The program, next to what is there:
+   - `src/common.h`: a value in `enum Format`; `MAX_IV_LEN` if the IV is longer than 256 bytes.
+     `src/common.cpp`: a row in `FORMATS` (name, magic, block, IV and header length), the format in
+     the loop of `format_of_magic`, its name in the message of error 13.
+   - `src/armor.cpp`: the format in the loop of `low2high`.
+   - The cipher and the keys of the format in files of their own, with labels built from
+     `FORMAT_NAME_N` (format 5.3.0: `src/sillyaes_cipher.*`, `KeyMaterial530` and `derive_keys_530` in
+     `src/keys.*`).
+   - `src/container.cpp`: a scheme struct for the format (as `Scheme520` and `Scheme530`) and a `case`
+     in `seal` and in `unseal`.
+   - `src/main.cpp`: a word for the format, `word_of`, the usage text, and the limit on the number of
+     arguments if a kind of word is added.
+   - `DEFAULT_FORMAT` in `src/common.h` changes only if the user decides that encryption writes the
+     new format when nothing asks. It changes no file that exists.
+   - `tools/gen_sbom.sh` reads every `FORMAT_NAME_*` from `version.h` by itself.
+3. The fixtures of the new format. Write them once, with the build that has the final format, when
+   the user has called the format frozen, and never again. The files of the other formats are not
+   touched: `git status` and `git diff vPREV -- hello.sdes test/format-5.2.0 test/format-5.3.0` must
+   show nothing. This is the recipe that made `test/format-5.3.0/`, with the build of commit `4390013`,
+   from the text of `hello.sdes` (`test_e2e` expects it to start with `Hello,`):
    ```sh
    P="The quick brown fox jumps over the lazy dog, again and again."
-   S=build/ci/sillydes   # the new build
-   OLD=/tmp/sillydes-old/sillydes   # or /tmp/sillydes-old/build/ci/sillydes, see above
-   $OLD act=dm in=hello.sdes out=/tmp/hello.txt key=sample.key
-   $S act=em in=/tmp/hello.txt out=hello.sdes key=sample.key
-   mkdir test/format-N
-   $S act=e  in=/tmp/hello.txt out=test/format-N/hello.bin key=sample.key
-   echo "$P" | $S act=em in=/tmp/hello.txt out=test/format-N/hello-phrase.sdes phrase
+   S=build/ci/sillydes   # the build that has the format
+   $S act=dm in=hello.sdes out=/tmp/hello.txt key=sample.key   # hello.sdes is a 5.2.0 file and stays one
+   mkdir test/format-5.3.0
+   $S act=e  in=/tmp/hello.txt out=test/format-5.3.0/hello.bin key=sample.key
+   echo "$P" | $S act=em in=/tmp/hello.txt out=test/format-5.3.0/hello-phrase.sdes phrase                    # Argon2i, the default
    U_NFC=$(build/ci/test_e2e --nfc-phrase)   # the non-ASCII phrase of the tests
-   printf '%s\n' "$U_NFC" | $S act=em in=/tmp/hello.txt out=test/format-N/hello-utf8-phrase.sdes phrase
-   echo "$P" | $S act=em in=/tmp/hello.txt out=test/format-N/hello-argon2i-phrase.sdes phrase argon2i
-   chmod 644 test/format-N/*
-   git rm -r test/format-OLD
+   printf '%s\n' "$U_NFC" | $S act=em in=/tmp/hello.txt out=test/format-5.3.0/hello-utf8-phrase.sdes phrase  # Argon2i, the default
+   echo "$P" | $S act=em in=/tmp/hello.txt out=test/format-5.3.0/hello-argon2id-phrase.sdes phrase argon2id
+   chmod 644 test/format-5.3.0/*   # the program writes its output with mode 0600
+   rm /tmp/hello.txt
    ```
-4. `test/test_e2e.cpp`: point the fixture paths (`golden_files`) at `test/format-N`, update the comment and the `ok:` text
-   (they name the format), and change the "another version is rejected" step so that the magic byte
-   and the substituted name are those of the previous format.
-5. Only if the new format is to follow a newer Unicode version: set the version and the SHA-256
-   sums of its data files in `tools/fetch_ucd.sh`, run it, configure with `-DSILLYDES_REGENERATE_UNICODE=<directory>` and build the target
-   `regenerate_unicode`, which regenerates `src/unicode_tables.h` and checks it against the conformance file. The table
-   hash in `test/test_primitives.cpp` then changes too (next item). Without this the tables stay
-   as they are, which is fine: a format does not have to follow the newest Unicode.
-6. `test/test_primitives.cpp`: the `encrypt_block known answer` is derived from the labels and changes
-   with `FORMAT_NAME`. Run the test, take the new value from the failure message, and only accept it
-   if the change is explained by the label (or by the intended cipher change); then regenerate and
-   review the other stored values the failure list shows.
-7. Docs: every `SillyDES OLD` becomes `SillyDES N` where it names the format: labels and tables in
-   `ANALYSIS.md`, `STRUCTURE.md`, `VISUALIZATION.md`; the experiments table in `ANALYSIS.md`; the
-   file-format paragraph in `README.md` section 1 (current format, `*BEGIN SillyDES N message`,
-   "releases before N cannot read this one"); `STRUCTURE.md` (fixtures, test descriptions, section 10).
-   If the cipher itself changed, `ANALYSIS.md` must be re-reviewed, not just renamed.
-8. `grep -rn "SillyDES OLD" .` must find nothing except deliberate history.
-9. Then follow sections 3 (items 2, 4, 6, 7), 4, 5 and 6. State in the release notes that files of earlier
-   releases cannot be read and which release to use to convert them.
+   No line has a format word, because format 5.3.0 is what that build writes when nothing asks; for a
+   format that is not the `DEFAULT_FORMAT`, every line gets the word of the format. The two phrase
+   files without a KDF word hold what a phrase goes through when nothing asks (`DEFAULT_KDF`, Argon2i),
+   and the fourth file holds the other variant. `test/format-5.2.0/` has the same four kinds of file in
+   format 5.2.0: `hello.bin`, `hello-phrase.sdes` and `hello-utf8-phrase.sdes` (Argon2id) and
+   `hello-argon2i-phrase.sdes`. Check the result: each binary file starts with the magic, each e-mail
+   text with `*BEGIN SillyDES N message`, header bytes 4 to 7 are the KDF bytes meant, and every file
+   decrypts to `/tmp/hello.txt`.
+4. `test/test_e2e.cpp`: `golden_files` decrypts the files of `test/format-N/` next to those of the
+   other formats; a `Shape` for the format, and `block_tests` with it; `formats` for the word, the
+   variable, what is written when nothing asks and the files with the magic or the tag lines of another
+   format; the round trips; the marks of the residue scan for what the format derives; the interop
+   cases, so that files of every format travel. The tests of the other formats stay.
+5. `test/test_primitives.cpp`: the row of `format_info` and the magic; known answers for the keys,
+   one core block, the tweak and CBC of the new format. Take them from an implementation that shares
+   no code with the program (for format 5.3.0: Python's `hmac` and `hashlib` with the AES of its
+   `cryptography` library, which also opened the four fixtures), not from the failure message of the
+   test. The stored answers of the other formats do not change; one that does means that a format
+   that exists was changed.
+6. The constant-time checks and the scan: the new code in `test/ct_valgrind.cpp` and
+   `test/ct_timing.cpp`, its function names in the report of `tools/ct_branches.sh`, its files in both
+   path lists of `.github/workflows/constant-time.yml` (TESTING.md sections 3 and 5).
+7. The Unicode tables stay as they are: the formats that exist use them, and other tables give other
+   keys for some phrases. Do not run `regenerate_unicode`. A format that is to follow a newer Unicode
+   version needs tables of its own next to the present ones; that is a piece of work of its own and
+   the user's decision.
+8. Docs: the README (the formats and the words), `SECURITY.md`, `STRUCTURE.md` (sections 1 to 6 and 9
+   to 12), `TESTING.md`, this skill (the table of formats, the list of fixtures), the analysis and the
+   pictures of the new format next to those of the others (`ANALYSIS.md` is the analysis of format
+   5.3.0, `ANALYSIS-5.2.0.md` that of format 5.2.0, `ANALYSIS-COMMON.md` what holds for both;
+   `VISUALIZATION.md` and `VISUALIZATION-5.2.0.md` likewise), and `CHANGELOG.md`. The analysis of a new
+   cipher is written, not renamed. Every document says what is known now
+   (`.github/copilot-instructions.md`).
+9. Then follow sections 3 (items 2, 3, 5, 7, 8), 4, 5 and 6. State in the release notes that format N
+   is added, that the older formats are unchanged and still read and written, and which earlier
+   releases cannot read the files of format N.
