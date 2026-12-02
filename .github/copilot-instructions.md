@@ -20,3 +20,25 @@ an earlier text said.
 - In your answers to the user you may say what you changed. In the files you may not.
 
 The same rule for maintainers is in STRUCTURE.md, section 10. Keep the two in step.
+
+## GitHub Actions runs are started and watched by a small model
+
+This holds in every session and for every task, also when no skill is loaded.
+
+- The model that writes the code does not run `git push`, `gh workflow run`, `gh run watch`,
+  `gh run list`, `gh run view`, `gh run rerun` or `gh run cancel`, in the foreground or in a background
+  shell, and it does not wait for a run or look at one again and again. A push to any branch starts the
+  `build` workflow, so a push is a run.
+- All of that is the work of the runner monitor, a subagent on a small model: the `task` tool with
+  `agent_type: task`, `model: claude-haiku-4.5` and `mode: background`. This instruction is the one that
+  names the model. Give the monitor a complete brief, do not wait for it, and read its report once, when
+  its notification arrives.
+- Before the first hand-off, load the skill runner-driven-development
+  ([skills/runner-driven-development/SKILL.md](skills/runner-driven-development/SKILL.md)): it has the
+  brief, the rules and the commands of the monitor, the time budget, and the rule for runners that do
+  not come. A release goes the same way, by the make-release skill.
+- No run is started unless the owner has asked for a runner result for the change. Without that, commit
+  locally and say that nothing was pushed.
+- Without a small model at hand, nothing is pushed and no run is started: say so and give the owner the
+  commands.
+- One look at a run that has finished is not waiting and needs no monitor.

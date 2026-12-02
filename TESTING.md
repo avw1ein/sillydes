@@ -277,7 +277,8 @@ results in ANALYSIS-COMMON.md section 8. Things to know:
   `src/container.*`, `src/sillyaes_cipher.*`, `src/sillydes_cipher.*`, `test/ct_*`,
   `tools/ct_branches.sh`, `CMakeLists.txt`, `cmake/**` or the workflow itself. A change to another file
   that handles secrets (`src/kdf.cpp`, a platform file) does not start it: run it by hand
-  (`gh workflow run constant-time.yml --ref <branch>`), and add a new source file with secrets to both
+  (`gh workflow run constant-time.yml --ref <branch>`; an AI assistant names it in the brief of the
+  runner monitor, section 7), and add a new source file with secrets to both
   path lists of the workflow.
 - Valgrind does not run on current macOS, and Windows has only the timing test. BlaMka's 32x32 to 64
   multiply is covered only by the timing test, which does not exercise Argon2id. MSVC AddressSanitizer
@@ -325,6 +326,12 @@ here or in CI: only real systems count). The loop is described in the runner-dri
 ([.github/skills/runner-driven-development/SKILL.md](.github/skills/runner-driven-development/SKILL.md)).
 Facts about the runners:
 
+- **Who starts and watches a run.** A person does it as they like. An AI assistant splits the work, and
+  the skill has the rules and the commands: the model that writes the code commits locally and reads a
+  report, and a subagent on a small model (Claude Haiku), the runner monitor, pushes, starts, watches
+  and restarts the runs. Most of the time of a run is waiting, and none of the waiting needs the model
+  that writes the code. Where this section says push, wait, rerun or start by hand, that is the monitor
+  for an AI assistant.
 - A runner is a server image, not a user's machine: small default `mlock` and working-set limits, no
   desktop session, security software that may slow the 2 GiB test.
 - The CPU differs between runs of one job (section 3), so a pass proves little for CPU-dependent code.
@@ -353,11 +360,18 @@ Facts about the runners:
   (`gh workflow run release.yml --ref <branch>`, a dry run) because it builds on the same labels;
   5. fast-forward `main` and read the run on `main`. A label that goes away does not fail: the job waits
   for a runner that never comes. The same happens when the hosted pool is short of capacity (macOS
-  arm64 on 2026-11-24: the job was cancelled after 15 minutes, with the annotation "not acquired by Runner
-  of type hosted"); rerun the failed jobs (`gh run rerun <id> --failed`) before looking for a cause.
+  arm64 on 2026-11-24 and on 2026-12-02: the job was cancelled after 15 and after 17 minutes, with the
+  annotation "not acquired by Runner of type hosted"; on the second day three macOS arm64 jobs of one run
+  waited 21 minutes while its other jobs had finished); rerun the failed jobs (`gh run rerun <id> --failed`)
+  before looking for a cause. The rule of the runner monitor: when a run has had no job in progress for
+  ten minutes, cancel it and rerun what did not run, at most twice, and then report.
 - Public repositories have free runners; the whole matrix of 23 jobs takes about twenty minutes (17 and 23
   minutes in two runs). The macOS arm64 jobs wait for one another when the pool is short, and the macOS
-  Intel runner is the slowest in the interop step.
+  Intel runner is the slowest in the interop step. The runners are free; the turns of a model that
+  watches them are not, which is why the watching is the monitor's.
+- A run that a push starts can appear minutes after the push (five and a half minutes on 2026-12-02).
+  A run started by hand in that time is a second run of the 23 jobs, seven of them on macOS, in the
+  same queue: one run for one workflow and one commit.
 - Measured on the runners: `available_memory()` 13 to 14 GiB (Windows, Linux arm64), 3.0 GiB (macOS arm64),
   9.7 GiB (macOS Intel). An encryption with a phrase, which is the key derivation and little else, takes
   with Argon2id (2 GiB, t = 1, p = 4) and with Argon2i (2 GiB, t = 6, p = 4, what a phrase goes through when

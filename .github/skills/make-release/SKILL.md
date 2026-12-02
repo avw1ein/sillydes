@@ -107,8 +107,9 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
 ```
 
 - Untracked files that are not part of the release (for example a local plan) must not be added.
-- If CI on `HEAD` is red, in progress or missing, do not release: look at
-  `gh run view --log-failed`, fix or ask.
+- If CI on `HEAD` is red, do not release: look once at `gh run view --log-failed`, fix or ask. If it
+  is in progress or missing, do not release and do not wait for it yourself: the wait is work for the
+  runner monitor (section 4).
 - Review what changed since the last release: `git log --oneline vPREV..HEAD` and
   `git diff --stat vPREV..HEAD -- src`. For a release that must not change a format, look
   specifically at `container.*`, `keys.*`, `kdf.*`, `sillydes_cipher.*`, `des.*`, `sillyaes_cipher.*`,
@@ -164,21 +165,29 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
 
 ## 4. Push the commit and wait for CI
 
-```sh
-git push origin main
-id=$(gh run list --branch main --limit 1 --json databaseId --jq '.[0].databaseId')
-gh run watch "$id" --exit-status
+Pushing, starting and watching runs is the work of the runner monitor, a subagent on a small model
+(Claude Haiku): the runner-driven-development skill has its rules, its commands and the text of the
+brief. You commit locally, hand over, do not wait, and read its report once. Do not run `git push`,
+`gh workflow run` or `gh run watch` yourself. Without a small model at hand, push nothing and give the
+owner the commands.
+
+The brief for this step, as its `Do:` line, with `build` and `release (dry run)` as the workflows to
+expect and a time budget of 90 minutes:
+
+```text
+Push main (git push origin main) and watch the build run of the commit. When every job of build has
+succeeded, start the release workflow on main as a dry run (gh workflow run release.yml --ref main),
+watch it, and download its artifacts to a directory outside the working tree; report the names and
+SHA-256 sums of the files in it. If build fails, do not start the dry run: report and end.
 ```
 
 CI runs on `ubuntu-latest`, which can differ from a developer machine (compiler, CPU, kernel limits).
-If a failure does not reproduce locally, read `gh run view "$id" --log-failed` before assuming a program
-bug: the residue test once failed on every other attempt because of its own harness, not the program.
-When re-running to check for flakiness, read each attempt's own result with
-`gh api repos/avw1ein/sillydes/actions/runs/$id/attempts/N --jq .conclusion`; `gh run view` shows a stale
-attempt right after a rerun. Fix forward with a normal commit. Do not tag until the `build` workflow
+If a failure in the report does not reproduce locally, read the tail of the failed job in the report
+before assuming a program bug: the residue test once failed on every other attempt because of its own
+harness, not the program. To check for flakiness, a brief asks for two or three attempts and the
+conclusion of each. Fix forward with a normal commit and a new hand-off. Do not tag until the `build` workflow
 (all 23 of its jobs: Linux with `portable-aes`, macOS, Windows, the interop and big-endian jobs) is green on the release commit.
-Then run the release workflow by hand on `main` as a dry run (`gh workflow run release.yml --ref main`,
-then `gh run watch`): it does everything but attest and publish, and a failure on one of the five
+The dry run of the release workflow does everything but attest and publish, and a failure on one of the five
 targets (a new compiler warning on Ubuntu 22.04, a runner label that went away) is better found
 before the tag. Its artifacts hold the five binaries and SBOMs for a look.
 
@@ -186,8 +195,18 @@ before the tag. Its artifacts hold the five binaries and SBOMs for a look.
 
 ```sh
 git tag -a vX.Y.Z -m "SillyDES X.Y.Z"
-git push origin vX.Y.Z
-gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+```
+
+You make the tag locally, after the owner's go-ahead. The runner monitor pushes it and watches the
+release, with this `Do:` line, `release` as the workflow to expect and a time budget of 90 minutes:
+
+```text
+The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
+watch the release run of the tag. When it has succeeded, run the commands of section 6 of
+.github/skills/make-release/SKILL.md for vX.Y.Z and report their output: the release URL, the names of
+the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, and
+the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
+tail of its log, and do nothing else: delete no tag and no release.
 ```
 
 The tag must point at the commit that passed CI. The workflow then: checks the tag against
@@ -203,6 +222,8 @@ they need no library of the system, and they carry the glibc of the image that b
 for its conservative toolchain; the kernel needs only the syscalls the program uses).
 
 ## 6. Verify the release
+
+The runner monitor runs these as part of its brief of section 5; you read the output in its report.
 
 ```sh
 gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 11 assets: 5 binaries, 5 SBOMs, SHA256SUMS
@@ -228,7 +249,8 @@ was added. Clean up the temp directory.
   attested files of a release that never appears, which is harmless): nothing is published.
   If the cause is the commit (tests, version mismatch), delete the tag, fix and re-tag:
   `git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`, then repeat from step 3/4.
-  If the cause is infrastructure, re-run the failed jobs: `gh run rerun <id> --failed`.
+  If the cause is infrastructure, the failed jobs are run again (`gh run rerun <id> --failed`): the
+  runner monitor does that by its rule for runners that do not come, or on a brief that names the run.
 - **Release already exists** (even a bad one): never move or reuse the tag; users may have the files.
   Delete the release and tag only if it was never announced and the user says so; otherwise publish
   the next patch version.
