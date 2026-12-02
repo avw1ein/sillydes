@@ -13,7 +13,6 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <pwd.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -188,9 +187,8 @@ std::string read_fifo(intptr_t reader)
 
 bool give_to_other_user(const std::string &name)
 {
-  const passwd *pw = getpwnam("nobody");
-  uid_t other = pw ? pw->pw_uid : (uid_t)65534;
-  if (other == geteuid() || other == 0) other = 1;  // daemon
+  // daemon or bin: users that Linux and macOS both have.
+  const uid_t other = geteuid() == 1 ? 2 : 1;
   if (chown(name.c_str(), other, (gid_t)-1) != 0) {
     const std::string sudo = find_program("sudo");
     if (sudo.empty()) return false;
