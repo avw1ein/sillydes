@@ -670,7 +670,7 @@ The rows marked *tools* were run with the programs in [tools/](tools/). [aes_str
 | One flipped input bit or one changed input word, 64 trials each way through the core | all 4 output words change, 192 to 320 output bits flip, unit test |
 | Seven identical AES keys: avalanche holds, output unrelated to input, encrypting twice is not the identity, unit test | pass |
 | Equal blocks $A,B,A$; equal core input at block index 0 and 1; two tweak values, for every byte of the index, unit test | unrelated in every case |
-| Cipher and CBC round trips, padding around the block size; containers cut short and KDF bytes out of range | pass; error 13 |
+| Cipher and CBC round trips, padding around the block size; containers cut short, KDF bytes out of range and KDF bytes that encryption does not write | pass; error 13 |
 | Container magic `SD 5 0x30`, size $88 + 64(\lfloor n/64\rfloor+1) + 64$; a 1-byte message | pass; 216 bytes |
 | The files of [test/format-5.3.0/](test/format-5.3.0/): binary with the key file, e-mail style with an ASCII phrase, with a phrase outside ASCII, and with a phrase through Argon2id | decrypt; the independent implementation, with the Argon2 of the `openssl kdf` command, opens all four |
 | Without a word or a variable the program writes this format, binary and e-mail style; `des` and `SILLYDES_DES=1` write format 5.2.0; both decrypt without a word; `allowweak` without `des` | pass; error 10 |

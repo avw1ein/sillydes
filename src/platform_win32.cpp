@@ -209,6 +209,22 @@ FileHandle open_output(const std::string &name)
   return (FileHandle)h;
 }
 
+namespace {
+
+// The handle of the temporary file of an output that is being written and is marked to go with it.
+HANDLE pending_output = INVALID_HANDLE_VALUE;
+
+// Marks a file to be deleted when its last handle is closed, or takes the mark away. With the mark a
+// process that is ended while it writes (Ctrl+C, a closed console, the task manager) leaves no
+// temporary file, which after a decryption would hold plaintext: the system closes the handle.
+bool delete_on_close(HANDLE h, bool on)
+{
+  FILE_DISPOSITION_INFO info = { (BOOLEAN)(on ? TRUE : FALSE) };
+  return SetFileInformationByHandle(h, FileDispositionInfo, &info, sizeof info) != 0;
+}
+
+}  // namespace
+
 FileHandle open_output(const std::string &name, std::string &temp_name)
 {
   temp_name.clear();
@@ -247,9 +263,10 @@ FileHandle open_output(const std::string &name, std::string &temp_name)
     candidate += ".tmp";
     std::wstring wt;
     if (!widen(candidate, wt)) return NO_FILE;
-    HANDLE h = CreateFileW(wt.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE h = CreateFileW(wt.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
       temp_name = candidate;
+      if (delete_on_close(h, true)) pending_output = h;  // best effort: a file system without it keeps the file, as remove_output expects
       return (FileHandle)h;
     }
     if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS) return NO_FILE;
@@ -283,7 +300,14 @@ bool write_output(FileHandle f, const uint8_t *p, size_t n)
 
 bool close_file(FileHandle f)
 {
-  return CloseHandle((HANDLE)f) != 0;
+  // From here on the temporary output stays: commit_output moves it over the target or remove_output
+  // deletes it. If the mark cannot be taken away the file goes with the handle, and the write has failed.
+  bool kept = true;
+  if ((HANDLE)f == pending_output) {
+    pending_output = INVALID_HANDLE_VALUE;
+    kept = delete_on_close((HANDLE)f, false);
+  }
+  return CloseHandle((HANDLE)f) != 0 && kept;
 }
 
 namespace {
@@ -590,18 +614,19 @@ BOOL WINAPI console_prompt_ctrl_handler(DWORD)
   return FALSE;
 }
 
-// Switches the echo of the console off, and puts the mode back however the scope is left.
+// Switches the echo of the console off, and puts the mode back however the scope is left. failed: the
+// echo could not be switched off, so nothing may be typed into the console.
 struct NoEcho {
   HANDLE in;
   DWORD old;
   bool on;
-  explicit NoEcho(HANDLE h) : in(h), old(0), on(GetConsoleMode(h, &old) != 0)
+  bool failed;
+  explicit NoEcho(HANDLE h) : in(h), old(0), on(GetConsoleMode(h, &old) != 0), failed(!on)
   {
-    if (on) {
-      console_prompt_mode = old;
-      SetConsoleMode(in, old & ~(DWORD)ENABLE_ECHO_INPUT);
-      SetConsoleCtrlHandler(console_prompt_ctrl_handler, TRUE);
-    }
+    if (!on) return;
+    console_prompt_mode = old;
+    if (!SetConsoleMode(in, old & ~(DWORD)ENABLE_ECHO_INPUT)) { on = false; failed = true; return; }
+    SetConsoleCtrlHandler(console_prompt_ctrl_handler, TRUE);
   }
   ~NoEcho()
   {
@@ -674,6 +699,7 @@ bool read_secret_line(const char *prompt, SecretBuf &s)
   s.reserve(4096);
   if (is_console(in)) {
     NoEcho noecho(in);
+    if (noecho.failed) return false;
     return read_console_line(in, s);
   }
   uint8_t c = 0;

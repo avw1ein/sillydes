@@ -142,6 +142,9 @@ Args parse_args(const std::vector<std::string> &argv)
   if (a.in.empty())    { errarg = "in="; errorexit(10); }
   if (a.out.empty())   { errarg = "out="; errorexit(10); }
   if (a.keyfile.empty() && !a.usephrase) { errarg = "phrase;key="; errorexit(10); }
+  // The keys come from the phrase or from the key file, never from both: with both given only the phrase
+  // would be used, and the key file would look like a second factor that it is not.
+  if (!a.keyfile.empty() && a.usephrase) { errarg = "phrase;key="; errorexit(9); }
   a.encrypt = bewerking == 1;
   // Two words that ask for different things: the format, or the phrase KDF, is given twice.
   if (a.aes && a.des) { errarg = "aes;des"; errorexit(9); }

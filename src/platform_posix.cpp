@@ -143,6 +143,77 @@ FileHandle open_output(const std::string &name)
   return fd < 0 ? NO_FILE : fd;
 }
 
+namespace {
+
+// Catches a signal that has its default action, for as long as a handler of this file needs it.
+void hook(int sig, void (*handler)(int), struct sigaction &old, bool &hooked)
+{
+  struct sigaction cur;
+  hooked = false;
+  // A signal that is ignored or caught already is the caller's choice (nohup, a wrapper): leave it.
+  if (sigaction(sig, nullptr, &cur) != 0 || cur.sa_handler != SIG_DFL || (cur.sa_flags & SA_SIGINFO)) return;
+  struct sigaction sa;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = 0;  // no SA_RESTART: a read in progress returns and is repeated
+  sa.sa_handler = handler;
+  hooked = sigaction(sig, &sa, &old) == 0;
+}
+
+// The signals that end the process while the output is written: from the keyboard and the session, and
+// the limits on the size of a file and on CPU time.
+const int OUTPUT_SIGNALS[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGXFSZ, SIGXCPU };
+const int OUTPUT_SIGNAL_COUNT = sizeof OUTPUT_SIGNALS / sizeof OUTPUT_SIGNALS[0];
+
+// The temporary file of an output that is being written. After a decryption it holds plaintext, so a
+// signal that ends the process must not leave it behind.
+struct PendingOutput {
+  std::string temp;  // not changed while armed is set: the handler reads it
+  volatile sig_atomic_t armed;
+  struct sigaction old[OUTPUT_SIGNAL_COUNT];
+  bool hooked[OUTPUT_SIGNAL_COUNT];
+};
+PendingOutput pending_output;
+
+// Removes the temporary file, then the signal takes its default action. Async-signal-safe calls only.
+void on_output_end(int sig)
+{
+  if (pending_output.armed) unlink(pending_output.temp.c_str());
+  struct sigaction dfl;
+  sigemptyset(&dfl.sa_mask);
+  dfl.sa_flags = 0;
+  dfl.sa_handler = SIG_DFL;
+  sigaction(sig, &dfl, nullptr);
+  raise(sig);  // pending until this handler returns, then terminates the process
+}
+
+void guard_output(const std::string &temp_name)
+{
+  pending_output.temp = temp_name;
+  pending_output.armed = 1;
+  for (int i = 0; i < OUTPUT_SIGNAL_COUNT; i++) hook(OUTPUT_SIGNALS[i], on_output_end, pending_output.old[i], pending_output.hooked[i]);
+}
+
+// Once the temporary file has become the target or has been removed.
+void unguard_output()
+{
+  if (!pending_output.armed) return;
+  pending_output.armed = 0;
+  for (int i = 0; i < OUTPUT_SIGNAL_COUNT; i++)
+    if (pending_output.hooked[i]) sigaction(OUTPUT_SIGNALS[i], &pending_output.old[i], nullptr);
+}
+
+// A target that is no regular file is written to as it is. A device is there because the system put it
+// there (/dev/null). A FIFO anyone can make, and in a directory that others can write, someone else's
+// FIFO under the name of the output would hand the plaintext to its maker: it must be the caller's own
+// or root's. Nothing else is written to.
+bool direct_target(const struct stat &st)
+{
+  if (S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode)) return true;
+  return S_ISFIFO(st.st_mode) && (st.st_uid == geteuid() || st.st_uid == 0);
+}
+
+}  // namespace
+
 FileHandle open_output(const std::string &name, std::string &temp_name)
 {
   temp_name.clear();
@@ -150,8 +221,16 @@ FileHandle open_output(const std::string &name, std::string &temp_name)
   if (lstat(name.c_str(), &st) == 0) {
     if (S_ISLNK(st.st_mode) || S_ISDIR(st.st_mode)) return NO_FILE;
     if (!S_ISREG(st.st_mode)) {
+      if (!direct_target(st)) return NO_FILE;  // before the open, which waits for the reader of a FIFO
       int fd = open(name.c_str(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
-      return fd < 0 ? NO_FILE : fd;
+      if (fd < 0) return NO_FILE;
+      // What was opened must pass as well: the name may have become something else in between, and a
+      // regular file opened this way would not be truncated.
+      if (fstat(fd, &st) != 0 || !direct_target(st)) {
+        close(fd);
+        return NO_FILE;
+      }
+      return fd;
     }
   }
 
@@ -170,17 +249,21 @@ FileHandle open_output(const std::string &name, std::string &temp_name)
     return NO_FILE;
   }
   fcntl(fd, F_SETFD, FD_CLOEXEC);
+  guard_output(temp_name);
   return fd;
 }
 
 bool commit_output(const std::string &temp_name, const std::string &target)
 {
-  return !temp_name.empty() && rename(temp_name.c_str(), target.c_str()) == 0;
+  if (temp_name.empty() || rename(temp_name.c_str(), target.c_str()) != 0) return false;
+  unguard_output();
+  return true;
 }
 
 void remove_output(const std::string &temp_name)
 {
   if (!temp_name.empty()) unlink(temp_name.c_str());
+  unguard_output();
 }
 
 bool write_output(FileHandle f, const uint8_t *p, size_t n)
@@ -545,19 +628,6 @@ struct Prompt {
 };
 Prompt prompt;
 
-void hook(int sig, void (*handler)(int), struct sigaction &old, bool &hooked)
-{
-  struct sigaction cur;
-  hooked = false;
-  // A signal that is ignored or caught already is the caller's choice (nohup, a wrapper): leave it.
-  if (sigaction(sig, nullptr, &cur) != 0 || cur.sa_handler != SIG_DFL || (cur.sa_flags & SA_SIGINFO)) return;
-  struct sigaction sa;
-  sigemptyset(&sa.sa_mask);
-  sa.sa_flags = 0;  // no SA_RESTART: a read in progress returns and is repeated
-  sa.sa_handler = handler;
-  hooked = sigaction(sig, &sa, &old) == 0;
-}
-
 void on_prompt_end(int sig);
 
 void hook_prompt_signal(int i)
@@ -587,16 +657,18 @@ void on_prompt_continue(int)
     if (prompt.hooked[i] && PROMPT_SIGNALS[i] == SIGTSTP) hook_prompt_signal(i);
 }
 
-// Puts the terminal back in its old mode however the scope is left.
+// Puts the terminal back in its old mode however the scope is left. failed: it is a terminal and the
+// echo could not be switched off, so nothing may be typed into it.
 struct NoEcho {
   bool on;
-  explicit NoEcho(bool tty) : on(tty)
+  bool failed;
+  explicit NoEcho(bool tty) : on(tty), failed(false)
   {
     if (!on) return;
-    if (tcgetattr(STDIN_FILENO, &prompt.saved) != 0) { on = false; return; }
+    if (tcgetattr(STDIN_FILENO, &prompt.saved) != 0) { on = false; failed = true; return; }
     prompt.quiet = prompt.saved;
     prompt.quiet.c_lflag &= ~ECHO;
-    if (tcsetattr(STDIN_FILENO, TCSANOW, &prompt.quiet) != 0) { on = false; return; }
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &prompt.quiet) != 0) { on = false; failed = true; return; }
     for (int i = 0; i < PROMPT_SIGNAL_COUNT; i++) hook_prompt_signal(i);
     hook(SIGCONT, on_prompt_continue, prompt.old_cont, prompt.cont_hooked);
   }
@@ -619,6 +691,7 @@ bool read_secret_line(const char *prompt, SecretBuf &s)
   write_message(MSG_ERR, prompt);
   NoEcho noecho(stdin_is_terminal());
   s.clear();
+  if (noecho.failed) return false;
   s.reserve(4096);  // a page; growth beyond it is wiped by the allocator
   uint8_t c = 0;
   bool eof = false;

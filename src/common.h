@@ -95,7 +95,7 @@ static const KdfParams ARGON2I_KDF = { 21, 6, 4, KDF_ARGON2I };
 // What a phrase goes through when neither `argon2i` nor `argon2id` (nor one of their variables) asks.
 static const KdfParams DEFAULT_KDF = ARGON2I_KDF;
 // The four KDF bytes of a container made with a key file. No KDF runs for it and nothing reads them,
-// but they are part of what the tag covers and must be parameters that kdf_ok accepts.
+// but they are part of what the tag covers and must be parameters that kdf_written accepts.
 static const KdfParams KEYFILE_KDF = ARGON2ID_KDF;
 static const uint64_t MAX_KDF_BYTES = 1ull << 31;
 
@@ -112,6 +112,8 @@ void report_error(int numer);
 [[noreturn]] void errorexit(int numer);
 
 Buf readfile(const std::string &name);
+// The same into locked memory, for a file that holds a secret (the key file).
+SecretBuf readsecretfile(const std::string &name);
 void writefile(const std::string &name, const Buf &data);
 // Throws ExitError{14} if the system random generator fails.
 void randbytes(uint8_t *p, size_t n);

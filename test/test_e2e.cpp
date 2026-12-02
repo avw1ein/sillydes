@@ -516,6 +516,20 @@ void kdf_choice(const std::string &phrase)
     }
   need(!file_exists(T("a2.two")), "a refused command line left an output file");
   passed("argon2i and argon2id: a key file refuses them when encrypting and ignores them otherwise, a second KDF word is error 9");
+
+  // The keys come from the phrase or from the key file. Both together is refused before the phrase is
+  // asked, in either order and also when decrypting: the key file would not be used.
+  for (const char *a : { "e", "d" })
+    for (int key_first = 0; key_first < 2; key_first++) {
+      std::vector<std::string> args = { std::string("act=") + a, "in=" + T("a2.id"), "out=" + T("a2.pk") };
+      args.push_back(key_first ? "key=" + R("sample.key") : "phrase");
+      args.push_back(key_first ? "phrase" : "key=" + R("sample.key"));
+      RunResult r = sd(args, with_stdin(phrase + "\n"));
+      need(r.code == 9 && r.err.find("ERROR#9") != std::string::npos && r.err.find("phrase;key=") != std::string::npos && r.err.find("Enter key phrase") == std::string::npos,
+           std::string("phrase together with key= (act=") + a + ") gave exit code " + str(r.code) + ": " + r.err);
+    }
+  need(!file_exists(T("a2.pk")), "phrase together with key= left an output file");
+  passed("phrase together with key= is error 9");
 }
 
 // The two formats. Format 5.2.0 is written when `des` or SILLYDES_DES=1 asks for it, format 5.3.0 when
@@ -924,11 +938,44 @@ void output_replacement()
   sd_rc(13, act("d", T("rep.bad"), T("rep.keep"), R("sample.key")), RunOptions(), "a file that does not authenticate");
   need(get(T("rep.keep")) == "kept content", "a failed run changed the existing output");
 
+  // A signal that ends the program while it writes takes the temporary file with it. The limit on the
+  // size of a file sends one at the first write past it, and the plaintext is three times the limit.
+  if (can_limit_file_size()) {
+    put(T("rep.big"), random_bytes(3 << 20));
+    sd_ok(act("e", T("rep.big"), T("rep.bigenc"), R("sample.key")), "encryption of 3 MiB");
+    RunOptions limit;
+    limit.file_size_limit_kb = 1024;
+    RunResult r = sd(act("d", T("rep.bigenc"), T("rep.bigout"), R("sample.key")), limit);
+    need(r.code > 128, "a write past the limit on the size of a file did not end the program with a signal (exit code " + str(r.code) + "): " + r.err);
+    need(!file_exists(T("rep.bigout")), "a run that a signal ended left an output file");
+  } else {
+    skipped("a signal while the output is written (the size of a file cannot be limited on this OS)");
+  }
+
   std::vector<std::string> names;
   need(list_dir(tmp, names), "cannot list the test directory");
   for (const std::string &n : names)
     need(n.find(".sillydes.") == std::string::npos, "a temporary file was left behind: " + n);
   passed("an output replaces the target through a temporary file: no write through links, none left behind");
+
+  // A FIFO is written to as it is. The user's own takes the plaintext; the same thing owned by someone
+  // else, which everyone may write to, is refused (error 2) with nothing written into it.
+  intptr_t own = make_fifo(T("rep.fifo")), foreign = make_fifo(T("rep.fifo2"));
+  if (own == -1 || foreign == -1) {
+    skipped("a FIFO as output (this OS has none in the file system)");
+  } else {
+    sd_ok(act("dm", R("hello.sdes"), T("rep.fifo"), R("sample.key")), "decryption into a FIFO of the user's own");
+    need(read_fifo(own) == hello_txt, "a FIFO of the user's own did not get the plaintext");
+    if (give_to_other_user(T("rep.fifo2"))) {
+      sd_rc(2, act("dm", R("hello.sdes"), T("rep.fifo2"), R("sample.key")), RunOptions(), "a FIFO of another user as output");
+      need(read_fifo(foreign).empty(), "plaintext was written into a FIFO of another user");
+      passed("a FIFO as output: the user's own is written to, another user's is refused");
+    } else {
+      read_fifo(foreign);
+      passed("a FIFO of the user's own as output is written to");
+      skipped("a FIFO of another user as output (this account cannot give a file away: it is not root and sudo asks a password)");
+    }
+  }
 }
 
 void sources_are_ascii()
@@ -1177,6 +1224,31 @@ void core(const std::string &what, F f)
   }
 }
 
+// The KDF bytes of a file are read before its tag can be checked, so the program runs a phrase only
+// through what encryption writes. A container sealed here with a table of 1 MiB and the right phrase is
+// error 13 in the program, and opens in the code of the program when that is told to take any KDF bytes:
+// so it is the KDF bytes that the program refuses.
+void kdf_bytes_of_a_file(const std::string &phrase)
+{
+  const std::string hello = get(R("hello.sdes"));
+  for (const Shape &f : { DES_SHAPE, AES_SHAPE })
+    for (const KdfParams &small : { KdfParams{ 10, 1, 1, KDF_ARGON2ID }, KdfParams{ 10, 3, 1, KDF_ARGON2I } }) {
+      const std::string what = std::string(" (") + f.name + ", variant " + str((int)small.variant) + ")";
+      KeyInput keys;
+      keys.usephrase = true;
+      keys.phrase.assign(phrase.begin(), phrase.end());
+      Buf sealed(hello.begin(), hello.end());
+      core("sealing with a small table", [&] { seal(sealed, keys, f.block == 64 ? FORMAT_530 : FORMAT_520, small); });
+      put(T("small.bin"), std::string(sealed.begin(), sealed.end()));
+      sd_rc(13, act("d", T("small.bin"), T("small.out"), "phrase"), with_stdin(phrase + "\n"), "a file with a table of 1 MiB was not refused" + what);
+      need(!file_exists(T("small.out")), "a refused file left an output file" + what);
+      keys.any_kdf = true;
+      core("opening the container with a small table", [&] { unseal(sealed, keys); });
+      need(std::string(sealed.begin(), sealed.end()) == hello, "the container with a small table is not one that opens" + what);
+    }
+  passed("a file whose KDF bytes are not those that encryption writes is error 13, in both formats and both variants");
+}
+
 // Three pieces of the round keys of one AES key as an Aes128 holds them: 64 bytes (the eight bit planes
 // of a round key) for the portable code, 16 bytes (a round key of the cipher or of its inverse) for the
 // code with the AES instructions of the CPU. They are cut from the object itself, so they are what the
@@ -1302,24 +1374,24 @@ void residue_with(const Scanner &sc, const std::string &nfc, const std::string &
     need(hits(joined(marks), exe, act("d", T("k5.bad"), T("x"), R("sample.key"))) == 0, "a derived key of format 5.3.0 left in memory after authentication failure");
     need(!file_exists(T("x")), "a container with a wrong tag left an output file");
   }
-  // The same with a phrase, whose 64 key bytes are what Argon2 makes of it and the salt. The container
-  // is sealed here, with a small table: the program takes the size of the table from the header.
+  // The same with a phrase, whose 64 key bytes are what Argon2 makes of it and the salt. They are
+  // derived here once, with the 2 GiB that the program takes, and are to the keys of the container
+  // what the 64 bytes of a key file are.
   {
     const std::string phrase = "A phrase for the scan of what Argon2 makes of it.";
+    sd_ok(with(act("e", T("rin.txt"), T("p5.bin"), "phrase"), "argon2id"), "encryption for the scan of the derived keys of a phrase", with_stdin(phrase + "\n"));
+    const std::string sealed = get(T("p5.bin"));
+    need(sealed.size() > 8 + SALT_LEN && sealed.substr(4, 4) == B({ 21, 1, 4, 0 }), "p5.bin is not a container with the KDF bytes of Argon2id");
     KeyInput keys;
-    keys.usephrase = true;
-    keys.phrase.assign(phrase.begin(), phrase.end());
-    const KdfParams small = { 10, 3, 1, KDF_ARGON2I };
-    Buf sealed(rin.begin(), rin.end());
-    core("sealing with a phrase", [&] { seal(sealed, keys, FORMAT_530, small); });
-    put(T("p5.bin"), std::string(sealed.begin(), sealed.end()));
-    std::vector<std::string> marks = marks_530(T("p5.bin"), keys, rin, false);
+    std::vector<std::string> marks;
     core("the key bytes of the phrase", [&] {
-      const SecretBuf k = argon2(small.variant, (const uint8_t *)phrase.data(), phrase.size(), &sealed[8], SALT_LEN, 1u << small.logm, small.t, small.p, 64,
-                                 nullptr, 0, nullptr, 0, false);
-      marks.push_back(mask(k.data(), 16));
-      marks.push_back(mask(k.data() + 48, 16));
+      const SecretBuf k = argon2(KDF_ARGON2ID, (const uint8_t *)phrase.data(), phrase.size(), (const uint8_t *)sealed.data() + 8, SALT_LEN,
+                                 1u << ARGON2ID_KDF.logm, ARGON2ID_KDF.t, ARGON2ID_KDF.p, 64, nullptr, 0, nullptr, 0, false);
+      memcpy(keys.key, k.data(), sizeof keys.key);
     });
+    marks = marks_530(T("p5.bin"), keys, rin, false);
+    marks.push_back(mask(&keys.key[0][0], 16));
+    marks.push_back(mask(&keys.key[0][0] + 48, 16));
     marks.push_back(mask(phrase.substr(0, 16)));
     marks.push_back(mask(PT));
     need(hits(joined(marks), exe, act("d", T("p5.bin"), T("p5.out"), "phrase"), phrase + "\n") == 0, "a derived key of format 5.3.0 left in memory after phrase decryption");
@@ -1584,6 +1656,7 @@ int main(int argc, char **argv)
   round_trips();
   phrases(phrase);
   kdf_choice(phrase);
+  kdf_bytes_of_a_file(phrase);
   formats();
   weak_keys();
   wrong_keys();

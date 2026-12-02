@@ -3,3 +3,5 @@ build/
 !sample.key
 hello.txt
 *.out
+.sillydes.tmp.*
+.sillydes.*.tmp

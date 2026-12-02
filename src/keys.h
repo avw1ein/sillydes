@@ -10,6 +10,7 @@ struct KeyInput {
   bool usephrase = false;
   bool require_lock = false;  // error 15 if the table of the phrase KDF cannot be locked in RAM
   bool allow_weak = false;  // research only: seal accepts weak DES keys (has_weak_key) instead of error 16
+  bool any_kdf = false;  // tests only: unseal takes every set of KDF bytes within kdf_ok, not only the two that encryption writes
   SecretBuf phrase;  // wiped by its allocator, also when it grows
   uint8_t key[NL][8] = {};  // only meaningful when !usephrase
 
@@ -51,7 +52,13 @@ bool has_weak_key(const uint8_t key[NL][8]);
 // none is asked again on a terminal and is error 10 otherwise.
 SecretBuf getphrase(bool confirm);
 
+// The bounds within which argon2 is run at all: 1 MiB to 2 GiB of memory, 1 to 8 lanes, 1 to 4 passes of
+// Argon2id or 3 to 8 of Argon2i.
 bool kdf_ok(const KdfParams &k);
+// True for the two sets that encryption writes, ARGON2ID_KDF and ARGON2I_KDF. unseal refuses a container
+// with other KDF bytes (error 13): the header is read before the tag can be checked, so without this a
+// file could choose a small table or a single pass for the phrase of whoever opens it.
+bool kdf_written(const KdfParams &k);
 
 KeyMaterial derive_keys(const KeyInput &in, const uint8_t *salt, const KdfParams &kdf);
 KeyMaterial530 derive_keys_530(const KeyInput &in, const uint8_t *salt, const KdfParams &kdf);

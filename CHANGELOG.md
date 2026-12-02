@@ -11,6 +11,50 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+### Security
+
+- Decryption with a phrase runs only the two key derivations that encryption writes: Argon2i with
+  2 GiB, 6 passes and 4 lanes, and Argon2id with 2 GiB, 1 pass and 4 lanes. The header of a file is
+  read before its tag can be checked, and a header that names other parameters is error 13 before the
+  phrase is used, so a file cannot make the phrase of whoever opens it go through a small table.
+  Every file that a release wrote in format 5.2.0 or 5.3.0, with a phrase or with a key file, carries
+  one of the two sets and opens.
+- A run that is ended while it writes its output leaves no temporary file, which after a decryption
+  would hold plaintext. On Linux and macOS a handler for SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGXFSZ
+  and SIGXCPU removes the file and lets the signal take its default action; on Windows the file is
+  marked to be deleted with its last handle until it is complete.
+- A FIFO as output must belong to the user or to root (Linux, macOS): another user's FIFO under the
+  name of the output, in a folder that others can write, is error 2 and gets nothing. A device such
+  as `/dev/null` is written to directly.
+- `phrase` together with `key=` is error 9, before the phrase is asked. The keys come from the phrase
+  or from the key file, and a key file next to a phrase would not be used.
+- The text of the key file is read into memory that is locked in RAM and wiped, like the phrase.
+- If the echo of the terminal cannot be switched off, the program reads no phrase and stops with
+  error 10.
+- The destructor of the key material of format 5.2.0 wipes the mask of the length byte with the
+  keys.
+
+### Changed
+
+- The SBOM names AES-128 and Argon2i among the implementations, lists the AES S-box circuits of
+  Boyar and Peralta as compiled-in material next to the Unicode data, and on Windows lists the
+  runtime of the compiler, which is linked into the binary.
+- The release workflow hands the version to its steps through the environment.
+- `.gitignore` covers the names of the temporary output files.
+
+### Tests
+
+- Unit tests: the two sets of KDF bytes that a file may carry, and containers of both formats sealed
+  with a table of 1 MiB, which `unseal` refuses with nothing touched and opens with the switch for
+  tests (`KeyInput::any_kdf`).
+- End-to-end tests: a phrase file with a table of 1 MiB is error 13 in the program, in both formats
+  and both variants; `phrase` together with `key=`; a decryption that the limit on the size of a
+  file ends with a signal leaves no temporary file (Linux, macOS); a FIFO of the user's own gets the
+  plaintext, and the same FIFO given to another user is refused with nothing written into it, where
+  the account that runs the tests can change an owner.
+- The residue scan of a phrase file of format 5.3.0 runs on a file that the program made, with the
+  2 GiB table.
+
 ## [5.3.0] - 2026-12-01
 
 **File format: 5.3.0 added; 5.2.0 unchanged.** The program reads and writes two formats. Format

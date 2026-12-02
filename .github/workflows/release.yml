@@ -64,8 +64,9 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: The changelog must describe this version
+        env:
+          version: ${{ steps.version.outputs.version }}
         run: |
-          version=${{ steps.version.outputs.version }}
           mkdir notes
           awk -v v="$version" '
             /^## \[/ { on = (index($0, "## [" v "]") == 1); next }
@@ -137,15 +138,17 @@ jobs:
           esac
 
       - name: The program must say its version
+        env:
+          version: ${{ needs.prepare.outputs.version }}
         run: |
-          version=${{ needs.prepare.outputs.version }}
           banner=$("$BIN" 2>&1 || true)
           echo "$banner" | head -n 3
           echo "$banner" | grep -q "SillyDES $version" || { echo "the banner does not name $version" >&2; exit 1; }
 
       - name: SBOM, and the files named after the release
+        env:
+          version: ${{ needs.prepare.outputs.version }}
         run: |
-          version=${{ needs.prepare.outputs.version }}
           cache=$(find build -name CMakeCXXCompiler.cmake | head -n 1)
           export SBOM_PLATFORM="${{ matrix.name }}"
           export SBOM_COMPILER_NAME=$(sed -n 's/^set(CMAKE_CXX_COMPILER_ID "\(.*\)")/\1/p' "$cache")
@@ -265,7 +268,7 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          version: ${{ needs.prepare.outputs.version }}
         run: |
-          version=${{ needs.prepare.outputs.version }}
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "SillyDES $version" --notes-file notes/notes.md

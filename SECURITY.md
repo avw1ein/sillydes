@@ -78,7 +78,12 @@ around AES-128 is SillyDES's own.
   `SILLYDES_ARGON2ID=1` asks for Argon2id. If other, untrusted code runs on the processor you encrypt
   on (a shared server, a virtual machine on shared hardware, a CI runner), encrypt without those
   and with an ASCII phrase. Argon2i takes about four times as long as Argon2id, and it is no
-  defence against a host that can read the process's memory. Opening a file needs no option.
+  defence against a host that can read the process's memory. Opening a file needs no option: its
+  header says which of the two derivations made its keys, and the program runs that one. It runs no
+  other: a header that asks for less memory, or for other passes or lanes than encryption writes,
+  is error 13 before the phrase is used, so a file cannot choose a cheap derivation for your phrase.
+  A file can name either of the two, so a file made with `argon2id` is opened with Argon2id; open a
+  file that someone else gave you on a machine where no untrusted code runs if this is your concern.
 - **Look-alike phrases.** Different characters that look alike (straight and curly quotes, a Latin
   and a Cyrillic letter) give different keys, and a shell that changes the encoding of a phrase
   before the program sees it (Windows PowerShell 5.1 turns every non-ASCII character into `?`)
@@ -107,7 +112,10 @@ Named, because a test machine cannot show them (details in [TESTING.md](TESTING.
 - on Windows: that `/DEPENDENTLOADFLAG:0x800` keeps `bcrypt.dll` from being loaded from the program's folder (it is a
   linker flag of the MSVC build; a MinGW build has none, so keep the program in a folder only you can write), that the
   access lists with the OWNER RIGHTS entry hold against a process of the same user, that the console handler
-  restores the echo after Ctrl+C, and the replacement of the output through a temporary file;
+  restores the echo after Ctrl+C, the replacement of the output through a temporary file, and that the
+  temporary file is gone when the program is ended while it writes;
+- that the program stops with error 10 when the echo of a terminal cannot be switched off: the terminals of the
+  tests never refuse it;
 - that BTI is enforced on Linux arm64: the marker is in the file, whether the kernel maps it `PROT_BTI` is not observed;
 - the data-independent timing mode on Windows on arm64: it is switched on by trying the instruction (Windows reports no
   feature bit) and the runner's CPU, which has it, shows the bit set; a Windows arm64 CPU without the feature has not been

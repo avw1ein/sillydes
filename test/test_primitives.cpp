@@ -444,6 +444,14 @@ int main()
     KdfParams good[] = { { 10, 1, 1, 0 }, { 11, 4, 8, 0 }, { 21, 4, 8, 0 }, { 10, 3, 1, 1 }, { 11, 8, 8, 1 }, { 21, 8, 8, 1 } };
     for (auto &k : good)
       if (!kdf_ok(k)) { printf("FAIL: KDF parameters %u %u %u %u rejected\n", k.logm, k.t, k.p, k.variant); fails++; }
+    // What a container may carry when it is read is narrower: the two sets that encryption writes, and
+    // nothing that differs from one of them in a single byte.
+    if (!kdf_written(ARGON2I_KDF) || !kdf_written(ARGON2ID_KDF) || !kdf_written(DEFAULT_KDF) || !kdf_written(KEYFILE_KDF)) { puts("FAIL: KDF parameters that encryption writes are not taken back"); fails++; }
+    KdfParams unwritten[] = { { 20, 1, 4, 0 }, { 21, 2, 4, 0 }, { 21, 1, 3, 0 }, { 21, 1, 4, 1 }, { 20, 6, 4, 1 }, { 21, 5, 4, 1 }, { 21, 6, 5, 1 }, { 21, 6, 4, 0 } };
+    for (auto &k : good)
+      if (kdf_written(k)) { printf("FAIL: KDF parameters %u %u %u %u count as written\n", k.logm, k.t, k.p, k.variant); fails++; }
+    for (auto &k : unwritten)
+      if (kdf_written(k)) { printf("FAIL: KDF parameters %u %u %u %u count as written\n", k.logm, k.t, k.p, k.variant); fails++; }
   }
 
   // CRC-32 (IEEE 802.3, as in zlib): the standard check value for "123456789" is 0xCBF43926 after the
@@ -756,8 +764,9 @@ int main()
     if (f1 != msg || f2 != msg) { puts("FAIL: seal/unseal round trip"); fails++; }
   }
 
-  // Phrase mode through the container with small KDF parameters: the header carries them and
-  // unseal must honour them, so a file made with other parameters than the default still opens.
+  // Phrase mode through the container with small KDF parameters: the header carries them. unseal
+  // refuses them (error 13, nothing touched), because no encryption writes them; with any_kdf, which
+  // is for tests like this one, it runs what the header says.
   {
     KeyInput ki;
     ki.usephrase = true;
@@ -769,6 +778,9 @@ int main()
     KdfParams small = { 10, 1, 1, KDF_ARGON2ID };
     seal(f, ki, FORMAT_520, small);
     if (f[4] != 10 || f[5] != 1 || f[6] != 1 || f[7] != 0) { puts("FAIL: KDF parameters not in header"); fails++; }
+    Buf refused = f;
+    if (exit_code([&] { unseal(refused, ki); }) != 13 || refused != f) { puts("FAIL: a 5.2.0 container with a 1 MiB table is not refused"); fails++; }
+    ki.any_kdf = true;
     unseal(f, ki);
     if (f != msg) { puts("FAIL: phrase seal/unseal round trip"); fails++; }
 
@@ -1013,6 +1025,10 @@ int main()
       Buf f = msg;
       seal(f, phrase, FORMAT_530, small);
       if (f[4] != small.logm || f[5] != small.t || f[6] != small.p || f[7] != small.variant) { puts("FAIL: 5.3.0 KDF parameters not in header"); fails++; }
+      Buf refused = f;
+      phrase.any_kdf = false;
+      if (exit_code([&] { unseal(refused, phrase); }) != 13 || refused != f) { puts("FAIL: a 5.3.0 container with a 1 MiB table is not refused"); fails++; }
+      phrase.any_kdf = true;
       unseal(f, phrase);
       if (f != msg) { puts("FAIL: 5.3.0 phrase seal and unseal"); fails++; }
     }
@@ -1152,6 +1168,16 @@ int main()
     r[0]->~KeyMaterial530();
     r[1]->~KeyMaterial530();
     if (!differ || memcmp(room[0], room[1], sizeof room[0]) != 0) { puts("FAIL: 5.3.0 keys are left behind by the destructor of the key material"); fails++; }
+
+    KeyInput ki2;
+    memcpy(ki2.key, key, sizeof ki2.key);
+    ki2.key[0][0] ^= 0xff;
+    alignas(KeyMaterial) static uint8_t room520[2][sizeof(KeyMaterial)];
+    KeyMaterial *d[2] = { new (room520[0]) KeyMaterial(derive_keys(ki, salt, KEYFILE_KDF)), new (room520[1]) KeyMaterial(derive_keys(ki2, salt, KEYFILE_KDF)) };
+    const bool differ520 = memcmp(room520[0], room520[1], sizeof room520[0]) != 0;
+    d[0]->~KeyMaterial();
+    d[1]->~KeyMaterial();
+    if (!differ520 || memcmp(room520[0], room520[1], sizeof room520[0]) != 0) { puts("FAIL: 5.2.0 keys are left behind by the destructor of the key material"); fails++; }
   }
 
   // A container of format 5.3.0 that is cut short, or whose KDF bytes are out of range, is error 13; and

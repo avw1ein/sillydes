@@ -205,6 +205,11 @@ bool make_symlink(const std::string &target, const std::string &link)
 
 bool can_limit_address_space() { return true; }  // through a job object
 
+bool can_limit_file_size() { return false; }
+intptr_t make_fifo(const std::string &) { return -1; }
+std::string read_fifo(intptr_t) { return std::string(); }
+bool give_to_other_user(const std::string &) { return false; }
+
 RunResult run_program(const std::string &exe, const std::vector<std::string> &args, const RunOptions &opt)
 {
   RunResult r;

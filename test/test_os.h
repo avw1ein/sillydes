@@ -46,16 +46,30 @@ struct RunOptions {
   std::string stdin_data;           // given to the program, then its standard input is closed
   std::vector<std::string> env;     // "NAME=value", added to the environment
   long address_space_limit_kb = 0;  // 0: none; honoured only where can_limit_address_space()
+  long file_size_limit_kb = 0;      // 0: none; honoured only where can_limit_file_size()
 };
 struct RunResult {
   bool started = false;  // false: the program could not be started
-  int code = -1;         // exit code
+  int code = -1;         // exit code; on POSIX 128 plus the number of the signal that ended the program
   std::string out, err;  // what it wrote to standard output and standard error
 };
 RunResult run_program(const std::string &exe, const std::vector<std::string> &args, const RunOptions &opt = RunOptions());
 // True where run_program can limit the memory of the program: the address space on Linux, the commit
 // charge of a job object on Windows. macOS has no such limit that a test can set (setrlimit fails with EINVAL, measured on the runners).
 bool can_limit_address_space();
+
+// True where run_program can limit the size of a file that the program writes (RLIMIT_FSIZE on POSIX):
+// the write that goes past the limit ends the program with a signal.
+bool can_limit_file_size();
+
+// A FIFO with this name that everyone may write to, with its reading end opened, so that a writer does
+// not wait and what it writes stays until read_fifo. -1 where the file system has no FIFO (Windows).
+intptr_t make_fifo(const std::string &name);
+// What was written into the FIFO; closes the reading end.
+std::string read_fifo(intptr_t reader);
+// Makes another user the owner of the file: by itself when the process may (root), else through sudo
+// when that asks no password. False if neither works.
+bool give_to_other_user(const std::string &name);
 
 // A program run with a terminal for standard input, output and error, as a person would use it: a
 // pseudo-terminal on POSIX, a pseudo-console (ConPTY) on Windows.

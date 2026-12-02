@@ -84,6 +84,7 @@ KeyMaterial::~KeyMaterial()
 {
   wipe(key, sizeof key);
   wipe(mackey, sizeof mackey);
+  wipe(&lenmask, sizeof lenmask);  // not a plain store: the compiler drops one to an object that ends here
 }
 
 KeyMaterial530::~KeyMaterial530()
@@ -94,11 +95,12 @@ KeyMaterial530::~KeyMaterial530()
   wipe(&lenmask, sizeof lenmask);  // not a plain store: the compiler drops one to an object that ends here
 }
 
-// The file is read through readfile, so no stdio buffer holds a copy of the key text, and the Buf
-// wipes it on every path out of here, errors included. Lines may end in LF, CR LF or CR.
+// The file is read through readsecretfile, so no stdio buffer holds a copy of the key text, and the
+// SecretBuf keeps it in locked memory and wipes it on every path out of here, errors included. Lines
+// may end in LF, CR LF or CR.
 void readkeyfile(const std::string &name, uint8_t key[NL][8])
 {
-  Buf f = readfile(name);
+  SecretBuf f = readsecretfile(name);
   f.resize(decode_text(f.data(), f.size()));
   const size_t size = f.size();
   size_t pos = 0;
@@ -169,6 +171,13 @@ bool kdf_ok(const KdfParams &k)
   else if (k.variant == KDF_ARGON2I) { if (k.t < 3 || k.t > 8) return false; }
   else return false;
   return (1024ull << k.logm) <= MAX_KDF_BYTES;
+}
+
+bool kdf_written(const KdfParams &k)
+{
+  for (const KdfParams &w : { ARGON2ID_KDF, ARGON2I_KDF })
+    if (k.logm == w.logm && k.t == w.t && k.p == w.p && k.variant == w.variant) return true;
+  return false;
 }
 
 KeyMaterial derive_keys(const KeyInput &in, const uint8_t *salt, const KdfParams &kdf)

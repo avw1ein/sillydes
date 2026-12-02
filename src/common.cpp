@@ -74,17 +74,16 @@ struct OpenFile {
   OpenFile &operator=(const OpenFile &) = delete;
 };
 
-}  // namespace
-
 // Unbuffered, so no stdio copy of the data exists; a regular file is read straight into a
-// buffer of its size, anything else grows by doubling (Buf wipes the storage it leaves behind).
-Buf readfile(const std::string &name)
+// buffer of its size, anything else grows by doubling (the buffer wipes the storage it leaves behind).
+template <class Buffer>
+Buffer read_whole(const std::string &name)
 {
   errarg = name;
   uint64_t size = UNKNOWN_SIZE;
   OpenFile in(open_input(name, &size));
   if (in.f == NO_FILE) errorexit(1);
-  Buf data;
+  Buffer data;
   if (size != UNKNOWN_SIZE) {
     if (size > PTRDIFF_MAX) throw std::bad_alloc();
     if (size > SIZE_MAX - 1) throw std::bad_alloc();
@@ -103,6 +102,18 @@ Buf readfile(const std::string &name)
   }
   data.resize(n);
   return data;
+}
+
+}  // namespace
+
+Buf readfile(const std::string &name)
+{
+  return read_whole<Buf>(name);
+}
+
+SecretBuf readsecretfile(const std::string &name)
+{
+  return read_whole<SecretBuf>(name);
 }
 
 void writefile(const std::string &name, const Buf &data)

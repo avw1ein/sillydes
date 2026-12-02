@@ -104,7 +104,7 @@ void unseal_as(Buf &d, const KeyInput &keys, const FormatInfo &f)
   size_t body = d.size() >= f.hdr_len + TAG_LEN ? d.size() - f.hdr_len - TAG_LEN : 0;
   if (body < f.block_len || body % f.block_len != 0) errorexit(13);
   KdfParams kdf = { d[4], d[5], d[6], d[7] };
-  if (!kdf_ok(kdf)) errorexit(13);
+  if (!(keys.any_kdf ? kdf_ok(kdf) : kdf_written(kdf))) errorexit(13);
   uint8_t iv[MAX_IV_LEN], salt[SALT_LEN];
   memcpy(salt, &d[8], SALT_LEN);
   memcpy(iv, &d[8 + SALT_LEN], f.iv_len);

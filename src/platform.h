@@ -32,7 +32,9 @@ int64_t read_input(FileHandle f, uint8_t *p, size_t n);
 // Refuses a symbolic link as the last part of the name. NO_FILE if that is not possible.
 FileHandle open_output(const std::string &name);
 // Creates an output in the same directory for replacement. temp_name is empty for a direct
-// target such as a FIFO or /dev/null. The caller must remove or commit the temporary file.
+// target such as a FIFO or /dev/null; on POSIX a FIFO must belong to the caller or to root. The
+// caller must remove or commit the temporary file; if the process is ended before that (a signal,
+// Ctrl+C), the temporary file is removed with it.
 FileHandle open_output(const std::string &name, std::string &temp_name);
 // Replaces target atomically with temp_name. false if the replacement failed.
 bool commit_output(const std::string &temp_name, const std::string &target);
@@ -102,7 +104,8 @@ void write_message(MessageStream stream, const std::string &text);
 bool stdin_is_terminal();
 // Writes the prompt to the error stream and reads one line from standard input, without echo on a
 // terminal. The bytes are returned as they came, without the LF: they are checked and normalised by
-// canonical_phrase, which also removes a CR. False at the end of input before any byte.
+// canonical_phrase, which also removes a CR. False at the end of input before any byte, and when the
+// echo of a terminal cannot be switched off.
 bool read_secret_line(const char *prompt, SecretBuf &line);
 
 #ifdef _WIN32

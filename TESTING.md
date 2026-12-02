@@ -23,8 +23,8 @@ Linux, nearly all of it `e2e`, which runs the 2 GiB key derivation of a phrase m
 
 | Test | Source | What it proves |
 |---|---|---|
-| `primitives` | [test_primitives.cpp](test/test_primitives.cpp) | Known answers of every algorithm (RFC 7693, FIPS 180-4, RFC 4231, RFC 9106 and the reference implementation's vectors, FIPS 46, FIPS 197 with SP 800-38A, and CRC-32); every S-box circuit on all its inputs (DES against the FIPS 46 tables, AES and its inverse against the S-box computed from its definition); the portable AES code against the AES instructions of the CPU on random keys and blocks, where the build and the CPU have them; the properties of the cipher of each format (equal blocks, every key, salt and tweak, diffusion both ways, identical layer keys). For format 5.3.0: known answers of the keys, one core block, the tweak, three blocks in CBC and the quarter shuffle, which come from an independent implementation (section 2); the quarter shuffle against its definition; `pad64`; the container with a key file and with a phrase; that a changed bit of the key file or of the salt changes every derived key; what the destructors of `Aes128`, `SillyAesCipher` and `KeyMaterial530` leave. For both formats together: the table of the formats and the magics, `seal` writing the format it is told and `unseal` reading it from the magic, error 13 with nothing decrypted for a crossed, damaged or cut container and for KDF bytes out of range, and the e-mail text of both. Then the KDF bounds, errors as exceptions, the key file parser, buffer growth, memory locking, `scrub_stack`, `decode_text` and the phrase canonical form (also the hash of the Unicode tables), `available_memory`, and, last, `harden_process` read back from the operating system |
-| `e2e` | [test_e2e.cpp](test/test_e2e.cpp) | The real binary, on every system the same way: golden files of both formats ([test/format-5.2.0/](test/format-5.2.0/) with `hello.sdes`, and [test/format-5.3.0/](test/format-5.3.0/)), round trips in both formats with sizes around the block of each, phrase mode, the words and variables that choose the phrase KDF and the format (what is written when nothing asks, what goes before what, which combinations are an error, the usage text), weak DES keys, and for each format wrong keys, a wrong phrase, tampering, repeated blocks and files of another version; key files and e-mail text in other encodings, phrases piped and typed another way, refused phrases, bytes that are not translated, file names outside ASCII, the same file under other spellings, a phrase typed into a terminal, PowerShell and `cmd` (Windows), the ASCII-and-LF rule for the sources, and the memory residue scan |
+| `primitives` | [test_primitives.cpp](test/test_primitives.cpp) | Known answers of every algorithm (RFC 7693, FIPS 180-4, RFC 4231, RFC 9106 and the reference implementation's vectors, FIPS 46, FIPS 197 with SP 800-38A, and CRC-32); every S-box circuit on all its inputs (DES against the FIPS 46 tables, AES and its inverse against the S-box computed from its definition); the portable AES code against the AES instructions of the CPU on random keys and blocks, where the build and the CPU have them; the properties of the cipher of each format (equal blocks, every key, salt and tweak, diffusion both ways, identical layer keys). For format 5.3.0: known answers of the keys, one core block, the tweak, three blocks in CBC and the quarter shuffle, which come from an independent implementation (section 2); the quarter shuffle against its definition; `pad64`; the container with a key file and with a phrase; that a changed bit of the key file or of the salt changes every derived key; what the destructors of `Aes128`, `SillyAesCipher` and `KeyMaterial530` leave. For both formats together: the table of the formats and the magics, `seal` writing the format it is told and `unseal` reading it from the magic, error 13 with nothing decrypted for a crossed, damaged or cut container, for KDF bytes out of range and for KDF bytes that encryption does not write (a table of 1 MiB), and the e-mail text of both. Then the KDF bounds and the two sets of KDF bytes that a file may carry, errors as exceptions, the key file parser, buffer growth, memory locking, `scrub_stack`, `decode_text` and the phrase canonical form (also the hash of the Unicode tables), `available_memory`, and, last, `harden_process` read back from the operating system |
+| `e2e` | [test_e2e.cpp](test/test_e2e.cpp) | The real binary, on every system the same way: golden files of both formats ([test/format-5.2.0/](test/format-5.2.0/) with `hello.sdes`, and [test/format-5.3.0/](test/format-5.3.0/)), round trips in both formats with sizes around the block of each, phrase mode, the words and variables that choose the phrase KDF and the format (what is written when nothing asks, what goes before what, which combinations are an error, the usage text), weak DES keys, `phrase` together with `key=`, a file whose KDF bytes are not those that encryption writes, and for each format wrong keys, a wrong phrase, tampering, repeated blocks and files of another version; key files and e-mail text in other encodings, phrases piped and typed another way, refused phrases, bytes that are not translated, file names outside ASCII, the same file under other spellings, the output through a temporary file (links, a failed run, a run that a signal ends while it writes) and into a FIFO (the user's own, and one of another user), a phrase typed into a terminal, PowerShell and `cmd` (Windows), the ASCII-and-LF rule for the sources, and the memory residue scan |
 | `hardening` | [check_hardening.cmake](cmake/check_hardening.cmake) | The finished binary carries its build hardening: ELF (PIE, non-executable stack, RELRO, BIND_NOW, stack protector, IBT and SHSTK or BTI and PAC), PE (ASLR, high-entropy ASLR, DEP, control flow guard with MSVC), Mach-O (every slice PIE with stack protector, valid signature with the hardened runtime flag and without `get-task-allow`, the architectures asked for) |
 | `ct_valgrind`, `ct_valgrind_detects_a_leak` | [ct_valgrind.cpp](test/ct_valgrind.cpp) | Linux, needs `valgrind`: with secrets marked uninitialised, no branch and no memory address depends on them in DES, AES-128 (key schedule and layer, both directions), SHA-512, HMAC, BLAKE2b, the MAC compare, `hex_digit`, `has_weak_key`, and in both formats key derivation from a key file and from a phrase through Argon2i, the cipher in CBC mode, padding, what `unseal` does, and `seal`; a deliberate leak must be caught (section 5) |
 | `ct_branches` | [ct_branches.sh](tools/ct_branches.sh) | Linux: the conditional branches per function of the binary, as a report (DES, `Aes128` and the code for the AES instructions, the hashes, the cipher classes of both formats, `quarter_shuffle`, the padding, the key derivation); `hex_digit` must have none |
@@ -105,11 +105,19 @@ These come from defects that cost a runner cycle each.
 - **What a destructor leaves is tested on two objects.** Two objects made with different keys are built
   in static room with placement `new`, must differ, and must be the same bytes after their destructors
   have run. A destructor wipes with `wipe()`: the compiler drops a plain store to an object whose life
-  ends there, and this test is what shows it (the mask of the length byte in `KeyMaterial530`).
+  ends there, and this test is what shows it (the mask of the length byte in `KeyMaterial` and in `KeyMaterial530`).
 - **Derived secrets are shown to be the right ones before a scan may find none.** What the program
   derives for one file depends on the salt of that file, so a mark for the residue scan is derived by the
   test from the container, with the code of the program, and must open the container (its tag, its first
   block) before the scan runs (section 3).
+- **A container with a small table is for the code of the program, not for the program.** The program
+  opens a file only when its KDF bytes are one of the two sets that encryption writes, both with 2 GiB.
+  A test that seals with a table of 1 MiB opens the container in its own process with
+  `KeyInput::any_kdf`, and a test that runs the program on a phrase file lets the program make the file.
+- **A FIFO in a test has its reader first.** Opening a FIFO for writing waits for a reader, so the test
+  opens the reading end without blocking before it runs the program (`make_fifo`), and reads what
+  arrived afterwards. The owner of a file can be changed only by root: `give_to_other_user` tries it
+  directly and then through `sudo -n`, and the test says so when neither works.
 - **Give a new experiment a timeout and diagnostics on stderr.** A hung test holds a runner until the job
   timeout, and ctest loses what the test had on stdout when it kills it: use `ctest --timeout 240` while
   the experiment is new, and `fprintf(stderr, ...)`. Remove both when it works.
@@ -150,8 +158,9 @@ round keys of the first layer cut from an `Aes128` object, in the form of the po
 build and the CPU have the AES instructions, in their form too. Before the scan may find none of them the
 test shows that they are the keys of that container: its tag must be the HMAC under the MAC key, and its
 first block must open to the plaintext with the AES keys, the whitening and the tweak, layer by layer.
-The container of the phrase case is sealed by the test itself with a table of 1 MiB (Argon2i, three
-passes); the program takes the size of the table from the header.
+The container of the phrase case is made by the program, with `argon2id`. The test derives the 64 bytes
+that Argon2 makes of the phrase and the salt once, with the 2 GiB that the program takes, and from them
+the keys as from the 64 bytes of a key file.
 
 Two ways in, sharing the same core:
 
@@ -371,6 +380,11 @@ Named in the release notes when it ships; none of it can be shown on a runner:
   and the ordinary one was refused too (a debugger of the same user gets in nowhere on a runner), so it
   proved nothing and the attach to the hardened one did not return an answer; it was removed;
 - that `VirtualLock` of the 2 GiB arena succeeds on a small machine (it fails silently, like `mlock`);
+- that Windows removes the temporary file of an output when the program is ended while it writes (the mark
+  on its handle that deletes it with the last handle): no test ends the program at that moment. On Linux
+  and macOS the limit on the size of a file ends it with a signal, and the test looks for the file;
+- that the program stops with error 10 when the echo of a terminal cannot be switched off: the
+  pseudo-terminals of the tests never refuse it;
 - error 7 on macOS: `setrlimit` of `RLIMIT_AS` and `RLIMIT_DATA` fails with `EINVAL` for a limit below the
   address space already mapped, so no child can be limited (the program reads both limits and would
   refuse). Windows tests it with a job object; Linux with `RLIMIT_AS`. QEMU does not enforce it;

@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pwd.h>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -164,6 +165,42 @@ bool can_limit_address_space()
 #endif
 }
 
+bool can_limit_file_size() { return true; }
+
+intptr_t make_fifo(const std::string &name)
+{
+  if (mkfifo(name.c_str(), 0666) != 0 || chmod(name.c_str(), 0666) != 0) return -1;
+  return open(name.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+}
+
+std::string read_fifo(intptr_t reader)
+{
+  std::string data;
+  char buf[4096];
+  for (;;) {
+    ssize_t k = read((int)reader, buf, sizeof buf);
+    if (k > 0) data.append(buf, (size_t)k);
+    else if (k == 0 || errno != EINTR) break;
+  }
+  close((int)reader);
+  return data;
+}
+
+bool give_to_other_user(const std::string &name)
+{
+  const passwd *pw = getpwnam("nobody");
+  uid_t other = pw ? pw->pw_uid : (uid_t)65534;
+  if (other == geteuid() || other == 0) other = 1;  // daemon
+  if (chown(name.c_str(), other, (gid_t)-1) != 0) {
+    const std::string sudo = find_program("sudo");
+    if (sudo.empty()) return false;
+    RunResult r = run_program(sudo, { "-n", "chown", std::to_string(other), name });
+    if (!r.started || r.code != 0) return false;
+  }
+  struct stat st;
+  return stat(name.c_str(), &st) == 0 && st.st_uid == other;
+}
+
 RunResult run_program(const std::string &exe, const std::vector<std::string> &args, const RunOptions &opt)
 {
   RunResult r;
@@ -193,6 +230,10 @@ RunResult run_program(const std::string &exe, const std::vector<std::string> &ar
       setrlimit(RLIMIT_AS, &rl);
     }
 #endif
+    if (opt.file_size_limit_kb > 0) {
+      rlimit rl = { (rlim_t)opt.file_size_limit_kb * 1024, (rlim_t)opt.file_size_limit_kb * 1024 };
+      setrlimit(RLIMIT_FSIZE, &rl);
+    }
     execv(exe.c_str(), argv.data());
     _exit(127);
   }
