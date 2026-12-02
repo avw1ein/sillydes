@@ -119,15 +119,24 @@ Time budget: <60> minutes from now. Follow the rules of the monitor. Change no f
 4. **Runners that do not come.** The macOS arm64 runners (`macos-26`) can be short ("Due to capacity
    constraints, jobs targeting macOS arm64 runners may experience longer queue times"), and GitHub cancels
    a job that no runner took after fifteen to seventeen minutes ("The job was not acquired by Runner of type
-   hosted even after multiple attempts"). When the loop reports `IDLE` (the run has had no job in progress
-   for ten minutes), cancel the run, wait until it is `completed`, and restart what did not run:
-   `gh run rerun <id> --failed`. Do this at most twice for one run. A run in which a job is in progress
-   is left alone, also when other jobs are queued.
+   hosted even after multiple attempts"). There are two cases, and together they restart one run at most
+   twice:
+   - **The run waits.** When the loop reports `IDLE` (the run has had no job in progress for ten
+     minutes), cancel the run, wait until it is `completed`, and restart what did not run:
+     `gh run rerun <id> --failed`. A run in which a job is in progress is left alone, also when other
+     jobs are queued.
+   - **GitHub cancelled the job.** While other jobs of the run are in progress the loop does not report
+     `IDLE`, and GitHub cancels the job that waits; the run then ends as `failure` although no program
+     failed. When a run is `completed` without success, look at every job that did not succeed. If each
+     of them is `cancelled`, ran no step and carries the annotation "The job was not acquired by Runner
+     of type hosted", restart them with `gh run rerun <id> --failed` and go back to the loop. A job with
+     the conclusion `failure`, or a cancelled job that ran steps, is a result: it is not restarted, and
+     rule 6 reads it.
 5. Stop at the time budget, whatever the state, and leave the run as it is.
 6. When a run is `completed`, read the logs: for every job the lines that match the patterns of the
    brief, and for every failed job the last 60 lines of `--log-failed`.
 7. Report and end. The report is the conclusion of each run and attempt, one line for each job that did
-   not succeed, the matched lines grouped by job with equal lines counted, the tails of the failed jobs,
+   not succeed (with its annotation when rule 4 read it), the matched lines grouped by job with equal lines counted, the tails of the failed jobs,
    the restarts made and why, and what was still queued or running at the end. No advice and no fixes.
 
 ### The commands of the monitor
@@ -151,10 +160,19 @@ for i in 1 2 3 4 5 6 7 8 9; do
 done
 echo "idle=$idle"
 
-# Runners that do not come (rule 4).
+# Runners that do not come (rule 4), the run waits.
 gh run cancel <id>
 gh run view <id> --json status --jq .status          # repeat once a minute until it says completed
 gh run rerun <id> --failed
+
+# Runners that do not come (rule 4), the run is completed without success: was each job that did not
+# succeed cancelled before a runner took it? Then steps=0 and the annotation says "not acquired".
+for j in $(gh api "repos/avw1ein/sillydes/actions/runs/<id>/jobs?per_page=100" \
+    --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id'); do
+  gh api repos/avw1ein/sillydes/actions/jobs/$j --jq '"\(.id) \(.conclusion) \(.name) steps=\(.steps | length)"'
+  gh api repos/avw1ein/sillydes/check-runs/$j/annotations --jq '.[].message'
+done
+gh run rerun <id> --failed                           # only when every one of them is such a job
 
 # The result. A log can be read when the run is completed.
 gh run view <id> --json jobs --jq '.jobs[] | "\(.conclusion) \(.name) \(.databaseId)"'

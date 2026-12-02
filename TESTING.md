@@ -362,9 +362,13 @@ Facts about the runners:
   for a runner that never comes. The same happens when the hosted pool is short of capacity (macOS
   arm64 on 2026-11-24 and on 2026-12-02: the job was cancelled after 15 and after 17 minutes, with the
   annotation "not acquired by Runner of type hosted"; on the second day three macOS arm64 jobs of one run
-  waited 21 minutes while its other jobs had finished); rerun the failed jobs (`gh run rerun <id> --failed`)
-  before looking for a cause. The rule of the runner monitor: when a run has had no job in progress for
-  ten minutes, cancel it and rerun what did not run, at most twice, and then report.
+  waited 21 minutes while its other jobs had finished, and in another run `sanitize (macos-26)` was
+  cancelled after 15 minutes without a step while the other 22 jobs succeeded, which ends the run as
+  `failure`); rerun the failed jobs (`gh run rerun <id> --failed`) before looking for a cause. The rule
+  of the runner monitor has both cases: when a run has had no job in progress for ten minutes, cancel
+  it and rerun what did not run; when a run is completed and every job that did not succeed was
+  cancelled without a step and with that annotation, rerun those jobs; at most twice for one run in
+  all, and then report.
 - Public repositories have free runners; the whole matrix of 23 jobs takes about twenty minutes (17 and 23
   minutes in two runs). The macOS arm64 jobs wait for one another when the pool is short, and the macOS
   Intel runner is the slowest in the interop step. The runners are free; the turns of a model that
