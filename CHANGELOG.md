@@ -11,6 +11,12 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.1] - 2026-12-03
+
+**File format: unchanged (5.2.0 and 5.3.0).** Both formats are read and written as before, and files
+written by 5.3.0 and by 5.3.1 open in each other, with a key file or a phrase. The one difference in
+reading: a file whose KDF bytes are not one of the two sets that encryption writes is error 13.
+
 ### Security
 
 - Decryption with a phrase runs only the two key derivations that encryption writes: Argon2i with
@@ -553,7 +559,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.0...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.1...HEAD
+[5.3.1]: https://github.com/avw1ein/sillydes/compare/v5.3.0...v5.3.1
 [5.3.0]: https://github.com/avw1ein/sillydes/compare/v5.2.7...v5.3.0
 [5.2.7]: https://github.com/avw1ein/sillydes/compare/v5.2.6...v5.2.7
 [5.2.6]: https://github.com/avw1ein/sillydes/compare/v5.2.5...v5.2.6
