@@ -11,6 +11,12 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.2] - 2026-12-05
+
+**File format: unchanged (5.2.0 and 5.3.0).** Files written by 5.3.1 and by 5.3.2 open in each other,
+with a key file or a phrase. The program is that of 5.3.1 with its own version number; this release
+has the book and documentation.
+
 ### Documentation
 
 - The analysis gives every attack with its three costs, work, data and memory.
@@ -34,6 +40,10 @@ the section of the tag's version as the text of the GitHub Release.
   carried into the book. [doc/README.md](doc/README.md) has the build and the conventions,
   [STRUCTURE.md](STRUCTURE.md), sections 9 and 10, what a maintainer does, and the skill
   `.github/skills/update-book/SKILL.md` the same for AI assistants.
+- [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 8, gives the best known attack on Argon2id with
+  one pass, which is what the program runs for the word `argon2id`: the time-area product falls by a
+  factor of about 2.1 (RFC 9106 section 7.2).
+- The openings of the analysis and picture documents name the formats and no version of the program.
 
 ## [5.3.1] - 2026-12-03
 
@@ -583,7 +593,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.1...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.2...HEAD
+[5.3.2]: https://github.com/avw1ein/sillydes/compare/v5.3.1...v5.3.2
 [5.3.1]: https://github.com/avw1ein/sillydes/compare/v5.3.0...v5.3.1
 [5.3.0]: https://github.com/avw1ein/sillydes/compare/v5.2.7...v5.3.0
 [5.2.7]: https://github.com/avw1ein/sillydes/compare/v5.2.6...v5.2.7

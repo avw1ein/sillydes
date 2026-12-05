@@ -1,4 +1,4 @@
-# SillyDES 5.3.1
+# SillyDES 5.3.2
 
 Copyright (C) by Andy van Wezel, 1993 - 1994, 2026.
 Released under the MIT License (see [LICENSE](LICENSE)).

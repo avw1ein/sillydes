@@ -112,7 +112,7 @@ ac-9	47a27a26f761a603	sec:ac-9	33edc71
 ac-contents	425b7e77741cba82	omit	33edc71
 ac-lead	9e2c93cbfb4139ee	ch:attacker	85793a0
 cl-5-03	cac3cbbfcf1f0ffc	sec:cl-5-03	33edc71
-cl-5-03-changed	c1cfc119098fcca7	sec:cl-5-03	33edc71
+cl-5-03-changed	46648c5a99e627f2	sec:cl-5-03	6a96030
 cl-5-1-0	009e0d9b45bb5672	sec:cl-5-1-0	33edc71
 cl-5-1-0-changed	4043007f5d384fa2	sec:cl-5-1-0	33edc71
 cl-5-1-1	7c4be598988326e6	sec:cl-5-1-1	33edc71
@@ -152,9 +152,10 @@ cl-5-3-1	3a04a162b2016427	sec:cl-5-3-1	33edc71
 cl-5-3-1-changed	4de4e424df8b9e1b	sec:cl-5-3-1	33edc71
 cl-5-3-1-security	b74131e780cc6158	sec:cl-5-3-1	33edc71
 cl-5-3-1-tests	329e6f9f508ea84f	sec:cl-5-3-1	33edc71
+cl-5-3-2	68dcb75e3856a3ec	sec:cl-5-3-2	6a96030
+cl-5-3-2-documentation	d4a28dce943c92d3	sec:cl-5-3-2	6a96030
 cl-lead	f503e4c92b264768	ch:release-history	33edc71
 cl-unreleased	29e1e26b7452b063	sec:cl-unreleased	33edc71
-cl-unreleased-documentation	dff880b7666ff9d3	sec:cl-unreleased	33edc71
 rd-1	cae2399240cb254d	sec:rd-1	33edc71
 rd-1-first-run	d706b5aae8228ca0	sec:rd-1-first-run	33edc71
 rd-1-get-the-program	f80eec97cacc33aa	sec:rd-1-get-the-program	33edc71

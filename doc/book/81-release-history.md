@@ -20,7 +20,14 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
-This section holds what has been added after release 5.3.1 and is in no release yet.
+This section holds what has been added after the last release and is in no release yet. Nothing has
+been added after release 5.3.2.
+
+## Version 5.3.2 (2026-12-05) {#sec:cl-5-3-2}
+
+**File format: unchanged (5.2.0 and 5.3.0).** Files written by 5.3.1 and by 5.3.2 open in each other,
+with a key file or a phrase. The program is that of 5.3.1 with its own version number; this release
+has the book and documentation.
 
 ### Documentation {-}
 
@@ -46,6 +53,11 @@ This section holds what has been added after release 5.3.1 and is in no release 
   book. [@Sec:st-9; @sec:maint-documents] say what a maintainer does; the file `doc/README.md` of
   the repository has the build and the conventions, and the skill
   `.github/skills/update-book/SKILL.md` the same for AI assistants.
+- @Sec:ac-8 gives the best known attack on Argon2id with one pass, which is what the program runs
+  for the word `argon2id`: the time-area product falls by a factor of about 2.1 (RFC 9106
+  section 7.2).
+- The openings of the chapters of the analysis and of the pictures name the formats and no version
+  of the program.
 
 ## Version 5.3.1 (2026-12-03) {#sec:cl-5-3-1}
 
