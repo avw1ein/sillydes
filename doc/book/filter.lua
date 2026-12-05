@@ -2,7 +2,8 @@
 --
 --   @sec:label, [@sec:a; @sec:b]   a reference by number: "section 9.4", "sections 9.4 and 12"
 --   @Sec:label                     the same with a capital, for the start of a sentence
---   ```mermaid                     a diagram, set from figures/<hash>.pdf (build.sh figures makes it)
+--   ```mermaid                     a diagram, set from figures/<hash>.pdf (build.sh figures makes it);
+--                                  with a caption it has a number and may move to the next page
 --   ``` without a language         a text diagram, set as large as the page allows, never wrapped
 --   ``` with a language            commands and file contents, wrapped when a line is too long
 --   tables                         column widths from the text in the columns
@@ -129,6 +130,7 @@ local TEXT_HEIGHT_PT = 640     -- the long side of the type area, for a diagram 
 local MONO_ADVANCE = 0.602 * 0.80
 local ART_MAX_PT = 10.5
 local ART_MIN_PT = 7.5
+local PAGE_WIDTH_PT = 545      -- the page without 9 mm at either side, for a diagram wider than the type area
 
 local function longest_line(text)
   local n = 0
@@ -145,14 +147,19 @@ local function verbatim(env, options, text)
 end
 
 -- A text diagram that fits on a page is set as one box, so that it is not broken over two pages.
-local function art(size, text, room)
+-- A diagram that is too wide for the type area is centred on the page and reaches into both
+-- margins: `wide` is then its width in points.
+local function art(size, text, room, wide)
   local _, lines = text:gsub('\n', '\n')
   local options = string.format('[fontsize=\\fontsize{%.2fpt}{%.2fpt}\\selectfont,baselinestretch=1]',
     size, size * 0.936)
   local block = '\\begin{BookArt}' .. options .. '\n' .. text .. '\n\\end{BookArt}'
-  if (lines + 1) * size * 0.936 <= room then
-    block = '\\par\\addvspace{\\medskipamount}\\noindent\\begin{minipage}{\\linewidth}\n' .. block
-      .. '\n\\end{minipage}\\par\\addvspace{\\medskipamount}'
+  local skip = '\\par\\addvspace{\\medskipamount}'
+  if wide then
+    block = skip .. string.format('\\begin{lrbox}{\\bookartbox}\\begin{minipage}{%.1fpt}\n', wide) .. block
+      .. '\n\\end{minipage}\\end{lrbox}\\noindent\\makebox[\\linewidth][c]{\\usebox{\\bookartbox}}' .. skip
+  elseif (lines + 1) * size * 0.936 <= room then
+    block = skip .. '\\noindent\\begin{minipage}{\\linewidth}\n' .. block .. '\n\\end{minipage}' .. skip
   end
   return pandoc.RawBlock('latex', block)
 end
@@ -184,6 +191,7 @@ local function mermaid(el)
   local caption = el.attributes.caption
   -- A diagram that is too wide for the page is turned onto a page of its own when it is larger there.
   local turned = false
+  local least = 1
   local w, h = figure_size(hash)
   if w and h then
     local room = caption and 30 or 0
@@ -191,14 +199,24 @@ local function mermaid(el)
     local sideways = math.min(scale, TEXT_HEIGHT_PT / w, (0.92 * TEXT_WIDTH_PT - room) / h)
     turned = upright < FIGURE_MIN and sideways > 1.2 * upright
     local set = turned and sideways or upright
+    least = math.max(0.78, math.min(1, FIGURE_MIN / set))
     if set < FIGURE_MIN then
       too_small[#too_small + 1] = string.format('%d%% (%d x %d pt): %s', math.floor(set * 100 + 0.5), math.floor(w), math.floor(h),
         (el.text:gsub('%s+', ' ')):sub(1, 70))
     end
   end
-  local graphic = string.format('\\adjustbox{scale=%.2f,max width=\\linewidth,max totalheight=%s\\textheight}'
-    .. '{\\includegraphics{figures/%s.pdf}}', scale, turned and '0.84' or '0.86', hash)
-  local open = turned and '\\begin{landscape}\n\\vspace*{\\fill}\n' or ''
+  -- A diagram with a caption has a number and floats: when it does not fit on the rest of its
+  -- page it goes to the top of the next one, and the text goes on. A diagram without a caption
+  -- stays where it is; when it does not fit it is set smaller, down to `least` of its size, if
+  -- that keeps it on the page (\BookFit in book.tex).
+  local graphic = string.format('\\adjustbox{scale=%.2f,max width=\\linewidth,max totalheight=0.84\\textheight}'
+    .. '{\\includegraphics{figures/%s.pdf}}', scale, hash)
+  local fit = ''
+  if not turned and not caption then
+    fit = string.format('\\BookFit{%.2f}{figures/%s.pdf}{%dpt}{%.2f}\n', scale, hash, caption and 40 or 0, least)
+    graphic = string.format('\\BookGraphic{figures/%s.pdf}', hash)
+  end
+  local open = turned and '\\begin{landscape}\n\\vspace*{\\fill}\n' or fit
   local close = turned and '\n\\vspace*{\\fill}\n\\end{landscape}' or ''
   if not caption then
     return pandoc.RawBlock('latex', open .. '\\begin{center}\n' .. graphic .. '\n\\end{center}' .. close)
@@ -209,7 +227,7 @@ local function mermaid(el)
   cap[#cap + 1] = pandoc.RawInline('latex', '}'
     .. (el.identifier ~= '' and ('\\label{' .. el.identifier .. '}') or ''))
   return {
-    pandoc.RawBlock('latex', open .. '\\begin{figure}[H]\n\\centering\n' .. graphic),
+    pandoc.RawBlock('latex', (turned and (open .. '\\begin{figure}[H]') or '\\begin{figure}[htbp]') .. '\n\\centering\n' .. graphic),
     pandoc.Plain(cap),
     pandoc.RawBlock('latex', '\\end{figure}' .. close),
   }
@@ -221,6 +239,11 @@ local function CodeBlock(el)
   local n = math.max(longest_line(el.text), 1)
   local size = math.min(ART_MAX_PT, TEXT_WIDTH_PT / (MONO_ADVANCE * n))
   if size >= ART_MIN_PT then return art(size, el.text, 0.92 * TEXT_HEIGHT_PT) end
+  size = PAGE_WIDTH_PT / (MONO_ADVANCE * n)
+  local _, lines = el.text:gsub('\n', '\n')
+  if size >= ART_MIN_PT and (lines + 1) * size * 0.936 <= 0.92 * TEXT_HEIGHT_PT then
+    return art(size, el.text, 0, MONO_ADVANCE * n * size + 1)
+  end
   size = math.min(ART_MAX_PT, TEXT_HEIGHT_PT / (MONO_ADVANCE * n))
   return {
     pandoc.RawBlock('latex', '\\begin{landscape}\n\\vspace*{\\fill}'),

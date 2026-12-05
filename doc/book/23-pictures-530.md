@@ -849,9 +849,9 @@ The same shuffle seen from the ciphertext: word $v$ of the output of the core is
 
 ## Inside one AES box {#sec:v53-8}
 
-Each red box in @sec:v53-6 is 4 copies of the diagram below, one per word, all with the same key schedule. The schedule is prepared once per file. In the code the 4 copies run at once: `Aes128::layer` takes the whole 64-byte block. Its portable code is bitsliced, holding bit $k$ of all 64 bytes in one 64-bit value, so one boolean operation advances all 64 bytes by one gate, the S-box is a circuit of 113 gates rather than a table, and ShiftRows and MixColumns are shifts and XORs of those values. Where the build has them (the CMake option `SILLYDES_HW_AES`) and the CPU has them, the AES instructions of the CPU run instead: AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64. Both give the same bytes. The picture is the same; only the order of evaluation differs.
+Each red box in @sec:v53-6 is 4 copies of the diagram in @fig:v53-box, one per word, all with the same key schedule. The schedule is prepared once per file. In the code the 4 copies run at once: `Aes128::layer` takes the whole 64-byte block. Its portable code is bitsliced, holding bit $k$ of all 64 bytes in one 64-bit value, so one boolean operation advances all 64 bytes by one gate, the S-box is a circuit of 113 gates rather than a table, and ShiftRows and MixColumns are shifts and XORs of those values. Where the build has them (the CMake option `SILLYDES_HW_AES`) and the CPU has them, the AES instructions of the CPU run instead: AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64. Both give the same bytes. The picture is the same; only the order of evaluation differs.
 
-```mermaid
+```{.mermaid #fig:v53-box caption="One AES box: the key schedule, made once for a file, and the rounds for one word"}
 ---
 config:
   flowchart:

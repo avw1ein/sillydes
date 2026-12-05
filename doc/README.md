@@ -119,12 +119,17 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   paper. The build stops on a link that hides its address behind other words.
 - **The literature** is in the last appendix. An entry has an anchor, `[]{#ref-matsui-1994}`, and the
   text cites it with a link to that anchor, `[Matsui](#ref-matsui-1994)`.
-- **Diagrams.** A block with the language `mermaid` is a diagram. With
-  `{.mermaid #fig:name caption="..."}` it gets a number and a caption. A diagram is set at about two
-  thirds of its size, smaller when the page asks for it, and turned onto a page of its own when that
-  shows it larger. A code block without a language is a text diagram: it is set as large as the page
-  allows, is never wrapped, so its lines stay as they are, and stays on one page. A code block with a language (`sh`,
-  `bat`, `text`) holds commands or the contents of a file and is wrapped when a line is too long.
+- **Diagrams.** A block with the language `mermaid` is a diagram, set at about two thirds of its
+  size and smaller when the page asks for it. Without a caption it stands where it is written; when
+  it does not fit on the rest of the page it is set a little smaller if that keeps it there, and
+  otherwise starts the next page. With `{.mermaid #fig:name caption="..."}` it gets a number and a
+  caption and may move: when it does not fit, it goes to the top of the next page and the text goes
+  on, so that no page is left half empty. A diagram that takes most of a page gets a caption, and
+  the text refers to it by its label, `@fig:name`, not as "the diagram below".
+- **Text diagrams.** A code block without a language is a text diagram. It is set as large as the
+  page allows, is never wrapped, so its lines stay as they are, and stays on one page. One that is
+  wider than the text reaches into both margins. A code block with a language (`sh`, `bat`, `text`)
+  holds commands or the contents of a file and is wrapped when a line is too long.
 - **Tables** are pipe tables. The filter gives the columns their widths from the text in them. A row
   cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list.
 - **A table that shows a format stays on one page**: the layout of a file or of its header, the

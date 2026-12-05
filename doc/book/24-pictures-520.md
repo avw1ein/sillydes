@@ -545,9 +545,9 @@ Reading the right-hand column: 2, 4, 8, 16, 32 words. Five swaps with five diffe
 
 ## Inside one DES box {#sec:v52-8}
 
-Each red box in @sec:v52-6 is 32 copies of the diagram below, one per word, all with the same key schedule. The schedule is prepared once per file. In the code the 32 copies run at once: `Des::layer` is bitsliced, holding bit position $p$ of all 32 words in one 32-bit value, so one boolean operation advances all 32 words by one gate and the S-boxes are evaluated as logic rather than looked up. The picture is the same; only the order of evaluation differs.
+Each red box in @sec:v52-6 is 32 copies of the diagram in @fig:v52-box, one per word, all with the same key schedule. The schedule is prepared once per file. In the code the 32 copies run at once: `Des::layer` is bitsliced, holding bit position $p$ of all 32 words in one 32-bit value, so one boolean operation advances all 32 words by one gate and the S-boxes are evaluated as logic rather than looked up. The picture is the same; only the order of evaluation differs.
 
-```mermaid
+```{.mermaid #fig:v52-box caption="One DES box: the key schedule, made once for a file, and the rounds for one word"}
 ---
 config:
   flowchart:

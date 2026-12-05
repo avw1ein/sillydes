@@ -75,6 +75,14 @@
 \setlength{\tabcolsep}{4.5pt}
 \captionsetup{font=small,labelfont=bf,format=hang}
 
+% A figure with a number may take nearly a whole page.
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{2}
+\setcounter{totalnumber}{3}
+
 % Lists.
 \setlist{topsep=0.3\baselineskip,partopsep=0pt}
 \setlist[itemize]{leftmargin=1.4em}
@@ -95,6 +103,25 @@
   breaklines=true,breakanywhere=true,breaksymbolleft={},frame=leftline,framerule=1.2pt,framesep=3mm,
   rulecolor=\color{bookrule},xleftmargin=2mm}
 \DefineVerbatimEnvironment{BookArt}{Verbatim}{}
+
+% A text diagram that is wider than the type area is set in this box and centred on the page.
+\newsavebox{\bookartbox}
+
+% A diagram: \BookFit measures it at its scale and, when it does not fit on the rest of the page,
+% makes it smaller, down to the share #4 of its size, if that keeps it on this page; \BookGraphic
+% sets it. #3 is the room that a caption takes.
+\newlength{\bookfigheight}
+\newcommand{\BookFit}[4]{%
+  \par
+  \setbox0=\hbox{\adjustbox{scale=#1,max width=\linewidth,max totalheight=0.86\textheight}{\includegraphics{#2}}}%
+  \global\bookfigheight=\dimexpr\ht0+\dp0\relax
+  \ifdim\pagetotal>0pt
+    \dimen0=\dimexpr\pagegoal-\pagetotal-#3-2.5\baselineskip\relax
+    \ifdim\bookfigheight>\dimen0
+      \ifdim\dimen0>#4\bookfigheight \global\bookfigheight=\dimen0 \fi
+    \fi
+  \fi}
+\newcommand{\BookGraphic}[1]{\resizebox{!}{\bookfigheight}{\includegraphics{#1}}}
 
 \hypersetup{pdftitle={SillyDES \sillydesversion},pdfauthor={Andy van Wezel},
   pdfsubject={A layered block cipher scheme: the program, the scheme, its analysis and its code}}

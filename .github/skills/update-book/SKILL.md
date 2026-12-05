@@ -91,10 +91,13 @@ keep the two in step.
   number is written by hand, in a heading or in a reference.
 - **Headings:** `#` chapter, `##` section, `###` subsection, each with its label after the title.
 - **Literature:** entries in `84-references.md` with `[]{#ref-name}`; cited as `[Name](#ref-name)`.
-- **Diagrams:** a `mermaid` block is a figure (`{.mermaid #fig:name caption="..."}` for a number and
-  a caption). A code block without a language is a text diagram: it is never wrapped and stays on
-  one page. One with a language (`sh`, `bat`, `text`) is wrapped. The build says when a diagram is too small to read at
-  the size of the page: split it or lay it out another way, keeping every node and edge.
+- **Diagrams:** a `mermaid` block is a diagram. Without a caption it stands where it is written.
+  With `{.mermaid #fig:name caption="..."}` it has a number and may move to the top of the next
+  page while the text goes on; give a caption to a diagram that takes most of a page, and refer to
+  it as `@fig:name`. A code block without a language is a text diagram: it is never wrapped, stays
+  on one page and reaches into the margins when it is wider than the text. One with a language
+  (`sh`, `bat`, `text`) is wrapped. The build says when a diagram is too small to read at the size
+  of the page: split it or lay it out another way, keeping every node and edge.
 - **Formulas** as in the documents; a display formula wider than the page is broken with `aligned`.
 - **Tables** are pipe tables; a row cannot be broken over two pages, so a table whose cells hold
   paragraphs is written as a list. A table that shows a format (the layout of a file or header,
