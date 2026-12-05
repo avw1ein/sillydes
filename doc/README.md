@@ -126,11 +126,16 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   allows and is never wrapped, so its lines stay as they are. A code block with a language (`sh`,
   `bat`, `text`) holds commands or the contents of a file and is wrapped when a line is too long.
 - **Tables** are pipe tables. The filter gives the columns their widths from the text in them. A row
-  cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list. In a
-  chapter whose heading has `tables="whole"`, as in `# Title {#ch:name tables="whole"}`, no table is
-  broken over two pages: a table that does not fit on the rest of a page starts on the next one. The
-  two chapters with the pictures of the formats are set this way. The build reports a table of such
-  a chapter that is longer than a page; it is divided into tables that each fit.
+  cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list.
+- **A table that shows a format stays on one page**: the layout of a file or of its header, the
+  two formats side by side, the keys of a format, a grid of words and pieces. Such a table stands
+  between a line `::: whole` and a line `:::`, with an empty line on both sides of the table, and
+  starts on the next page when it does not fit on the rest of this one. A table that lists
+  properties, attacks, results or tests has no such lines and may run over pages. In a chapter
+  whose heading has `tables="whole"`, as in `# Title {#ch:name tables="whole"}`, every table is
+  kept whole; the two chapters with the pictures of the formats are set this way. The build
+  reports a table that is to stay whole and is longer than a page; it is divided into tables that
+  each fit.
 - **A picture names no section by its number.** The numbers of the book come from LaTeX, and a
   picture cannot hold a reference: it names the subject, and the text next to it gives the
   reference.

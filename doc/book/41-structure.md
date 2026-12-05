@@ -279,6 +279,8 @@ classDiagram
 
 The formats. `enum Format` in `src/common.h` has `FORMAT_520` and `FORMAT_530`, and `format_info(format)` gives the `FormatInfo` of one, a row of the table `FORMATS` in `src/common.cpp`. `format_of_magic` says which format the first four bytes of a container are the magic of, or that they are the magic of none.
 
+::: whole
+
 | | `FORMAT_520` | `FORMAT_530` |
 |---|---|---|
 | `name` (hashed into the keys, written in the e-mail tags) | `FORMAT_NAME_520`, `"SillyDES 5.2.0"` | `FORMAT_NAME_530`, `"SillyDES 5.3.0"` |
@@ -287,6 +289,8 @@ The formats. `enum Format` in `src/common.h` has `FORMAT_520` and `FORMAT_530`, 
 | `iv_len` (one block; at most `MAX_IV_LEN`) | 256 | 64 |
 | `hdr_len` (magic, four KDF bytes, salt, IV) | 280 | 88 |
 | Layers of the core | `NL` = 8, DES | `AES_LAYERS` = 7, AES-128 |
+
+:::
 
 Three constants of `src/common.h` say what encryption writes when nothing asks: `DEFAULT_FORMAT` is `FORMAT_530`; `DEFAULT_KDF` is `ARGON2I_KDF`, what a phrase goes through; `KEYFILE_KDF` is `ARGON2ID_KDF`, the four KDF bytes of a container made with a key file, for which no KDF runs (@sec:st-6-1).
 

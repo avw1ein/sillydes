@@ -60,12 +60,16 @@ The file is `SD\x05\x20 | log2 m, t, p, v | salt | IV | c_0 ... c_n | tag`: a 28
 
 Key material by mode:
 
+::: whole
+
 | | Key-file mode | Phrase mode |
 |---|---|---|
 | $K$ (DES keys) | the 64 bytes of the file | Argon2 output bytes 0..63 |
 | $K_{mac}$ | $\mathrm{HMAC\text{-}SHA\text{-}512}_K(\text{"SillyDES 5.2.0 mac"})$ | Argon2 output bytes 64..127 |
 | Salt | input to $W_j$ and $\Delta_i$ | input to Argon2, $W_j$ and $\Delta_i$ |
 | Varies per file | salt, hence all $W_j$ and $\Delta_i$, and IV | salt, hence $K$, $K_{mac}$, all $W_j$, $\Delta_i$, and IV |
+
+:::
 
 The three HMAC labels share the prefix `SillyDES 5.2.0 ` and differ in the word after it, and the three inputs have different lengths (38, 45 and 18 bytes), so whitening, tweak and MAC key are domain-separated outputs of one PRF under $K$.
 
@@ -104,10 +108,14 @@ Properties, all checked on random blocks for $s = 16, 32, 64, 128, 256$ **(measu
 
 The core applies the swaps in this order:
 
+::: whole
+
 | Position | initial | after $D_0$ | $D_1$ | $D_2$ | $D_3$ | $D_4$ | $D_5$ | $D_6$ |
 |---|---|---|---|---|---|---|---|---|
 | Permutation | $P_{256}$ | $P_{16}$ | $P_{32}$ | $P_{64}$ | $P_{128}$ | $P_{256}$ | $P_{16}$ | $P_{32}$ |
 | Stride (words) | 16 | 1 | 2 | 4 | 8 | 16 | 1 | 2 |
+
+:::
 
 Read forwards, the strides after $D_0$ to $D_4$ are 1, 2, 4, 8, 16: each bit of the five-bit word index once, a butterfly. Read backwards from the ciphertext, the strides are 2, 1, 16, 8, 4: again each bit once. So the network is a butterfly in both directions, and the sixth to eighth layers repeat the pattern.
 

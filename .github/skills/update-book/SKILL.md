@@ -97,9 +97,13 @@ keep the two in step.
   the size of the page: split it or lay it out another way, keeping every node and edge.
 - **Formulas** as in the documents; a display formula wider than the page is broken with `aligned`.
 - **Tables** are pipe tables; a row cannot be broken over two pages, so a table whose cells hold
-  paragraphs is written as a list. A chapter whose heading has `tables="whole"` (the two picture
-  chapters) keeps every table on one page; the build reports a table there that is longer than a
-  page, and it is divided into tables that each fit.
+  paragraphs is written as a list. A table that shows a format (the layout of a file or header,
+  the two formats side by side, the keys of a format, a grid of words and pieces) stays on one
+  page: put it between a line `::: whole` and a line `:::`, with an empty line on both sides of the
+  table. A table that lists properties, attacks, results or tests may run over pages. A chapter
+  whose heading has `tables="whole"` (the two picture chapters) keeps every table whole. The build
+  reports a table that is to stay whole and is longer than a page; divide it into tables that each
+  fit.
 - **A web address is printed**: `<https://...>`, or a DOI link whose text is the DOI. The build stops
   on a link that hides its address.
 - **A picture names no section by its number**: it names the subject, and the text next to it gives

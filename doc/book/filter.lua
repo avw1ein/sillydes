@@ -6,6 +6,7 @@
 --   ``` without a language         a text diagram, set as large as the page allows, never wrapped
 --   ``` with a language            commands and file contents, wrapped when a line is too long
 --   tables                         column widths from the text in the columns
+--   ::: whole ... :::              the table inside is not broken over two pages
 --   # Title {#ch:x tables="whole"} no table of this chapter is broken over two pages
 --
 -- The book stands alone, so the filter stops the build on a link to a file, on the name of a
@@ -295,7 +296,7 @@ local SIZES = {
 }
 local PAD = 2.0
 
--- A table in a chapter with tables="whole" is kept on one page: no row of it may be followed by a
+-- A table inside ::: whole, or in a chapter with tables="whole", is kept on one page: no row of it may be followed by a
 -- page break. A table that is longer than a page cannot be kept whole and is reported.
 local LINE_PT, ROW_PT = 12.5, 15.5
 local too_long = {}
@@ -434,6 +435,12 @@ local function mark_tables(doc)
     t.attributes.whole = '1'
     return t
   end
+  -- ::: whole ... ::: around a table keeps that one table on a page.
+  doc = doc:walk({
+    Div = function(d)
+      if d.classes:includes('whole') then return d.content:walk({ Table = mark }) end
+    end,
+  })
   for i, b in ipairs(doc.blocks) do
     if b.t == 'Header' and b.level == 1 then
       whole = b.attributes.tables == 'whole'

@@ -8,6 +8,8 @@ The two chapters that follow show the same steps in pictures, @ch:pictures-530 f
 
 Encryption is done in independent steps. Besides the cipher steps, which run DES or AES-128 over every word of a wide block, there are keyless mixing steps, which carry what one word holds into the other words: the block expansion in format 5.2.0 and the quarter shuffle in format 5.3.0. The two formats follow the same plan and differ in the cipher, the width of the block and the mixing:
 
+::: whole
+
 | | Format 5.3.0 | Format 5.2.0 |
 |---|---|---|
 | Block | 512 bits: four words of 128 bits | 2048 bits: 32 words of 64 bits |
@@ -16,6 +18,8 @@ Encryption is done in independent steps. Besides the cipher steps, which run DES
 | Whitening | 8 values of 512 bits | 9 values of 2048 bits |
 | Tweak of a block | 512 bits | 2048 bits |
 | Keys of the cipher steps | seven 128-bit keys, made for every file from the 512 key bits and the salt | the eight 64-bit keys of the key file or of the phrase |
+
+:::
 
 **Format 5.2.0.** Besides the DES steps there are block expansion steps. The block expansion steps widen the block to 2048 bits and spread every input bit over the whole block. They are keyless, so they do not add key strength.
 
@@ -114,6 +118,8 @@ Step 13: Whitening 7, AES-128 encryption with key7, then a final
 
 Every key of a file is made with HMAC-SHA-512 from K and the salt. K is 64 bytes: the eight keys of the key file in their order, or 64 bytes that Argon2 makes from the phrase and the salt. Each key has a label of its own, which starts with the name of the format:
 
+::: whole
+
 | Key | How it is made |
 |---|---|
 | AES key of step n (n = 1 to 7) | the first 16 bytes of HMAC-SHA-512 under K of `SillyDES 5.3.0 aes`, the salt and the byte n - 1 |
@@ -123,11 +129,15 @@ Every key of a file is made with HMAC-SHA-512 from K and the salt. K is 64 bytes
 | Whitening n (n = 1 to 8), 64 bytes | HMAC-SHA-512 under the mask key of `SillyDES 5.3.0 white` and the byte n - 1 |
 | Tweak of a block, 64 bytes | HMAC-SHA-512 under the mask key of `SillyDES 5.3.0 tweak` and the number of the block as 8 bytes, most significant first; the first block is number 0 |
 
+:::
+
 So every bit of K and every bit of the salt matters to every key, whitening and tweak, and two files made with the same key file share none of them. The last byte of the padding holds the number of data bytes in the last block (0 to 63) in its low six bits and two random bits above them, XORed with the mask of the length byte. @ch:pictures-530 draws these thirteen steps and the way from the key file or the phrase to the keys.
 
 ## The file {#sec:rd-4-3}
 
 The output consists of: a 4-byte header (S, D, 5, and then 48 for format 5.3.0 or 32 for format 5.2.0: the file format's major version, then minor times 16 plus patch), the phrase hashing parameters (4 bytes: log2 of the memory in KiB, the passes, the lanes, and which Argon2 variant, 0 for Argon2id and 1 for Argon2i), the salt (16 bytes), the IV (one block: 64 bytes in format 5.3.0, 256 bytes in format 5.2.0), the encrypted blocks, and a 64-byte HMAC-SHA-512 tag over all of it. The MAC key is 512 bits, taken from the same keys or phrase as the keys of the cipher. Decryption reads the format from the first four bytes. It checks the tag before it decrypts anything and stops with error 13 if the tag does not match.
+
+::: whole
 
 | | Format 5.3.0 | Format 5.2.0 |
 |---|---|---|
@@ -136,6 +146,8 @@ The output consists of: a 4-byte header (S, D, 5, and then 48 for format 5.3.0 o
 | Padding | 1 to 64 bytes | 1 to 256 bytes |
 | Tag | 64 bytes | 64 bytes |
 | File for a message of 1 byte | 216 bytes | 600 bytes |
+
+:::
 
 With a key file no phrase is hashed, and the four parameter bytes are 21, 1, 4, 0. With a phrase they are 21, 6, 4, 1 for Argon2i and 21, 1, 4, 0 for Argon2id.
 

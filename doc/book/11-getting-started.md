@@ -133,6 +133,8 @@ Every run needs the first four: what to do (`act=e` encrypts, `act=d` decrypts, 
 
 A file format has its own version, which changes less often than the program's. A format is named after the release that introduced it, and later releases keep reading and writing it under that name (the release history in @ch:release-history says for each release what it does with the formats). That is why an e-mail message starts with `*BEGIN SillyDES 5.2.0 message` or `*BEGIN SillyDES 5.3.0 message` whichever release made it. The program reads and writes two formats:
 
+::: whole
+
 | | Format 5.3.0 | Format 5.2.0 |
 |---|---|---|
 | Cipher | 7 layers of AES-128 on a 512-bit block | 8 layers of DES on a 2048-bit block |
@@ -142,6 +144,8 @@ A file format has its own version, which changes less often than the program's. 
 | An e-mail message starts with | `*BEGIN SillyDES 5.3.0 message` | `*BEGIN SillyDES 5.2.0 message` |
 | Read by | release 5.3.0 and later | release 5.2.0 and later; a phrase file made with Argon2i by release 5.2.2 and later |
 | Smallest file | 216 bytes | 600 bytes |
+
+:::
 
 Both formats are fully supported, with a key file and with a phrase, in normal style and in e-mail style, and the same key file and the same phrase work for both. Format 5.2.0 is bit for bit what release 5.2.0 introduced. Neither format changes: a change to the bytes of a file or to their meaning is a format with a name of its own. Releases 5.2.0 to 5.2.7 stop with error 13 on a file of format 5.3.0, and with error 8 on an e-mail message of that format.
 

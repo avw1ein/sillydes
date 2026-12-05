@@ -69,12 +69,16 @@ The file is `SD\x05\x30 | log2 m, t, p, v | salt | IV | c_0 ... c_n | tag`: an 8
 
 Key material by mode:
 
+::: whole
+
 | | Key-file mode | Phrase mode |
 |---|---|---|
 | $K$ | the 64 bytes of the file | 64 bytes of the output of Argon2 |
 | $k_0,\dots,k_6$, $K_{mask}$, $K_{mac}$ | HMAC-SHA-512 under $K$, as above | the same |
 | Salt | input to every key under $K$ | input to Argon2 and to every key under $K$ |
 | Varies per file | salt, hence every $k_l$, $K_{mask}$, $K_{mac}$, all $W_j$ and $\Delta_i$, and IV | salt, hence $K$ and everything derived from it, and IV |
+
+:::
 
 The labels under $K$ share the prefix `SillyDES 5.3.0 ` and differ in the word after it (`aes`, `mask`, `mac`, `pad`), and the two labels under $K_{mask}$ differ in the same way (`white`, `tweak`), so every key and every mask is a domain-separated output of a PRF. The name of the format is in every label: the same key file gives format 5.2.0 and format 5.3.0 unrelated keys.
 
@@ -101,12 +105,16 @@ This section defines the shuffle $M$ of the model, lists its properties and says
 
 A word is 16 bytes in four pieces of 4 bytes: piece $p$ is the bytes $4p$ to $4p+3$ of the word, which is column $p$ of its AES state ([FIPS 197](#ref-fips-197) fills the state column by column). The shuffle $M$ sends piece $p$ of word $w$ to piece $p$ of word $w\oplus p$:
 
+::: whole
+
 | Word after $M$ | Piece 0 from word | Piece 1 from word | Piece 2 from word | Piece 3 from word |
 |---|---|---|---|---|
 | 0 | 0 | 1 | 2 | 3 |
 | 1 | 1 | 0 | 3 | 2 |
 | 2 | 2 | 3 | 0 | 1 |
 | 3 | 3 | 2 | 1 | 0 |
+
+:::
 
 Properties, checked on random blocks against this definition **(measured)**:
 

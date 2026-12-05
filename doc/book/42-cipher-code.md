@@ -115,6 +115,8 @@ flowchart LR
 
 The parts are drawn in two rows, in the order of the file. The first row is the header; the IV, which ends it, is drawn again at the start of the second row.
 
+::: whole
+
 | Part | Format 5.2.0 | Format 5.3.0 | Notes |
 |---|---|---|---|
 | Magic | `S D 05 20` | `S D 05 30` | `S`, `D`, the major version of the format, minor·16+patch |
@@ -125,6 +127,8 @@ The parts are drawn in two rows, in the order of the file. The first row is the 
 | Ciphertext | a multiple of 256, at least 256 | a multiple of 64, at least 64 | CBC output; the padding is 1 to 256 or 1 to 64 bytes |
 | Tag | 64 bytes | 64 bytes | HMAC-SHA-512 over header and ciphertext |
 | Smallest container | 600 bytes | 216 bytes | header, one block, tag |
+
+:::
 
 `unseal` takes the format from the magic and every length from the `FormatInfo` of that format; a size that does not fit (no room for header, one block and tag, or a body that is no multiple of the block) is error 13.
 
@@ -140,10 +144,14 @@ The KDF parameters of a container are checked before use, in both formats and al
 
 `high2low` appends a `0xFF` end marker, encodes the bytes with a 64-character alphabet (`0-9 : ;`, `A-Z`, `a-z`), inserts a newline at regular intervals, and wraps the result in a BEGIN line (N is the count of encoded characters) and an END line that name the format of the container:
 
+::: whole
+
 | | Format 5.2.0 | Format 5.3.0 |
 |---|---|---|
 | BEGIN line | `*BEGIN SillyDES 5.2.0 message, valid char: N` | `*BEGIN SillyDES 5.3.0 message, valid char: N` |
 | END line | `*END SillyDES 5.2.0 message, CRC: C` | `*END SillyDES 5.3.0 message, CRC: C` |
+
+:::
 
 The encoding between the lines is the same for both formats. The newline is LF on every system, so equal containers give equal text.
 
@@ -213,10 +221,14 @@ The phrase is decoded into 32-bit code points for step 4. Those vectors use `Loc
 
 The bytes of the canonical phrase are the password of Argon2 (RFC 9106, version 0x13; `argon2` in `src/kdf.cpp`), and the salt is the 16-byte salt of the container. The output is 128 bytes in format 5.2.0 (the DES keys and the MAC key) and 64 bytes in format 5.3.0 (K, from which every key follows as it does with a key file; @sec:st-5-1).
 
+::: whole
+
 | Parameters | Variant byte | Memory | Passes | Lanes | Written when |
 |---|---|---|---|---|---|
 | `ARGON2I_KDF`, which is `DEFAULT_KDF` | 1, Argon2i | 2 GiB (`logm` 21) | 6 | 4 | nothing asks; the word `argon2i`; `SILLYDES_ARGON2I=1` |
 | `ARGON2ID_KDF` | 0, Argon2id | 2 GiB (`logm` 21) | 1 | 4 | the word `argon2id`; `SILLYDES_ARGON2ID=1` |
+
+:::
 
 The default is the same for both formats. Argon2i addresses its memory independently of the phrase in every pass, which is what a machine shared with untrusted code needs, and takes more passes to hold the same ground against time-memory trade-offs (RFC 9106, section 7.2). Argon2id does so only in the first half of the first pass (@sec:ac-8). Measured on an Intel Core Ultra 7 265 under Linux, on one core, with the build of the `ci` preset: a phrase adds about 7.5 s to a run with Argon2i and about 1.8 s with Argon2id, in either format, and the peak memory is 2.0 GiB.
 

@@ -18,6 +18,8 @@ $$u_i = m_i \oplus c_{i-1},\qquad c_i = G(u_i \oplus \Delta_i)\oplus\Delta_i,\qq
 
 Decryption is $m_i = G^{-1}(c_i\oplus\Delta_i)\oplus\Delta_i\oplus c_{i-1}$. Writing $G_i(x) = G(x\oplus\Delta_i)\oplus\Delta_i$, the scheme is plain CBC over a family of permutations $G_0, G_1, \dots$ of which each member encrypts exactly one block.
 
+::: whole
+
 | | Format 5.2.0 | Format 5.3.0 |
 |---|---|---|
 | Core $G$ | 8 DES layers on 32 words of 64 bits, joined by nibble swaps | 7 AES-128 layers on 4 words of 128 bits, joined by the quarter shuffle |
@@ -32,6 +34,8 @@ Decryption is $m_i = G^{-1}(c_i\oplus\Delta_i)\oplus\Delta_i\oplus c_{i-1}$. Wri
 | Tweak $\Delta_i$ | 4 HMAC calls for a block | 1 HMAC call for a block |
 | MAC key | key file: $\mathrm{HMAC}_K(\text{"SillyDES 5.2.0 mac"})$; phrase: 64 further bytes of the output of Argon2 | $\mathrm{HMAC}_K(\text{"SillyDES 5.3.0 mac"}\,\Vert\,\text{salt})$ |
 | Analysis | @ch:des-core | @ch:aes-core |
+
+:::
 
 HMAC is HMAC-SHA-512 ([RFC 2104](#ref-rfc-2104)) throughout. [@Sec:a53-2; @sec:a52-2] have the core and the derivations in full.
 
