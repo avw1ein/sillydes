@@ -418,7 +418,7 @@ Named in the release notes when it ships; none of it can be shown on a runner:
   exactly when every word of every layer is an independent random permutation, and counts in models with
   words of 4, 8 and 12 bits that the quarter shuffle keeps to it when one permutation serves the four
   words of a layer, as one AES key does in the cipher. For words of 128 bits, and for AES in the place of
-  a random permutation, that is an assumption (ANALYSIS.md, section 14);
+  a random permutation, that is an assumption (ANALYSIS.md, section 14.2);
 - the data-independent timing mode (DIT) on a Windows arm64 CPU that does not have it: the program tries
   the instruction under SEH and should get an illegal-instruction exception that it ignores, but the only
   runner (Cobalt 100) has the feature. Where it has it, `check_hardening` reads the bit back, and

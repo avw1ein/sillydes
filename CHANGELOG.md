@@ -11,6 +11,20 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+### Documentation
+
+- The analysis gives every attack with its three costs, work, data and memory.
+  [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 2.1, says who supplies each of them: work and
+  memory are the attacker's, and data is made by the key holder's machine only. It gives the rates
+  on the measured CPU and says what a quantum computer changes: it lowers the work of a guess and
+  not the number of texts, and searching stored data in superposition needs a quantum memory.
+  Sections 5.7, 6.2 and 10.3 of [ANALYSIS.md](ANALYSIS.md) and of
+  [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) have the figures of each format, with a column for memory.
+- [ANALYSIS.md](ANALYSIS.md), sections 3 and 6.2, says how the quarter shuffle works between two
+  layers and why a layer is worth a factor of 2^188 in the texts of a count. Section 14 describes
+  the programs of the design study and says which of its figures are derived, which are counted in
+  scaled models and which rest on an assumption.
+
 ## [5.3.1] - 2026-12-03
 
 **File format: unchanged (5.2.0 and 5.3.0).** Both formats are read and written as before, and files
