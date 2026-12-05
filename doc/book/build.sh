@@ -266,6 +266,9 @@ cmd_pdf() {
   if grep -E 'Reference .* undefined|multiply defined|Label .* multiply' "$log" | LC_ALL=C sort -u | head -n 40 | grep .; then
     die "the book has references without a target or labels used twice"
   fi
+  if grep -A3 'Overfull \\vbox' "$log" | head -n 20 | grep .; then
+    die "something is taller than its page (a table that is kept whole, a diagram): see ${log#"$root"/}"
+  fi
   cp "$build/SillyDES.pdf" "$root/doc/SillyDES.pdf"
   echo "wrote doc/SillyDES.pdf ($(grep -c 'Overfull \\hbox' "$log" || true) lines too wide, see ${log#"$root"/})"
 }

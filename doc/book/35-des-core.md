@@ -1,6 +1,6 @@
 # Format 5.2.0: the DES core {#ch:des-core}
 
-This chapter analyses format 5.2.0 of SillyDES 5.3.0: the scheme with its core of DES layers and, in @sec:a52-11, DES itself. The program writes this format when the word `des` asks for it; without it encryption writes format 5.3.0, which has a core of AES-128 layers and which @ch:aes-core analyses. The chapter is the last of this part and follows the plan of the preceding one, section for section, so that a subject has the same place in both.
+This chapter analyses format 5.2.0 of SillyDES: the scheme with its core of DES layers and, in @sec:a52-11, DES itself. The program writes this format when the word `des` asks for it; without it encryption writes format 5.3.0, which has a core of AES-128 layers and which @ch:aes-core analyses. The chapter is the last of this part and follows the plan of the preceding one, section for section, so that a subject has the same place in both.
 
 What holds for both formats is in [@ch:attacker; @ch:argument]: the attacker models, the argument for whitening and tweak, key search, HMAC-SHA-512, the mode, the phrase and the theory of randomised cascades. The sections of this chapter whose subject those two chapters cover give the figures of this format and refer to them, and the literature cited is listed in @sec:ac-11. In [@sec:a52-2; @sec:a52-3; @sec:a52-4; @sec:a52-5; @sec:a52-6; @sec:a52-7; @sec:a52-8; @sec:a52-9; @sec:a52-10; @sec:a52-13; @sec:a52-14] DES is treated as a keyed random permutation on 64-bit words; @sec:a52-11 says what is known about the real cipher and where that assumption is used. @Sec:a52-12 relates the core to the theory of key-length extension by randomised cascades ([Gaži and Tessaro, 2012](#ref-gazi-tessaro-2012), and the work that followed).
 
@@ -450,7 +450,7 @@ Three things qualify that margin. It is a cost model for a custom, unreviewed co
 
 ## DES itself {#sec:a52-11}
 
-[@Sec:a52-2; @sec:a52-3; @sec:a52-4; @sec:a52-5; @sec:a52-6; @sec:a52-7; @sec:a52-8; @sec:a52-9; @sec:a52-10; @sec:a52-13; @sec:a52-14] treat DES as a random permutation per key. This section says what is known about the real cipher, how each known property meets the scheme, and what the scheme actually needs from it. The results quoted are the standard ones of the open literature and are cited from memory, not checked against the papers for this revision.
+[@Sec:a52-2; @sec:a52-3; @sec:a52-4; @sec:a52-5; @sec:a52-6; @sec:a52-7; @sec:a52-8; @sec:a52-9; @sec:a52-10; @sec:a52-13; @sec:a52-14] treat DES as a random permutation per key. This section says what is known about the real cipher, how each known property meets the scheme, and what the scheme actually needs from it. The results quoted are the standard ones of the open literature and are cited from memory, not checked against the papers.
 
 ### The cipher and this implementation {#sec:a52-11-1}
 

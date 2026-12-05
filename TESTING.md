@@ -344,7 +344,7 @@ Facts about the runners:
   were pinned already. Linux release builds are on `ubuntu-22.04` on purpose (the glibc they carry), as
   static programs. The compiler there, GCC 11, is older than that of every job of the `build` workflow,
   so code that depends on the compiler (the flag for the AES instructions on arm64, STRUCTURE.md section
-  11.3) is compiled with it by `release.yml` only, and the dry run is where that shows. `ubuntu-latest` still floats for the development jobs (it is 26.04 now); that is
+  11.3) is compiled with it by `release.yml` only, and the dry run is where that shows. `ubuntu-latest` still floats for the development jobs (Ubuntu 26.04 when release 5.3.1 was made); that is
   deliberate, since a new compiler there is a warning worth seeing early. Nothing in a workflow may use
   `windows-latest` or `macos-latest`: the interop artifact names depend on `runner.arch`, not on a label,
   so that a relabel cannot mislabel a build. The images are rebuilt weekly with newer tools inside the

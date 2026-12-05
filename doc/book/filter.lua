@@ -6,6 +6,7 @@
 --   ``` without a language         a text diagram, set as large as the page allows, never wrapped
 --   ``` with a language            commands and file contents, wrapped when a line is too long
 --   tables                         column widths from the text in the columns
+--   # Title {#ch:x tables="whole"} no table of this chapter is broken over two pages
 --
 -- The book stands alone, so the filter stops the build on a link to a file, on the name of a
 -- Markdown document and on anything else that would not reach the page.
@@ -38,9 +39,18 @@ local function Cite(el)
   return pandoc.RawInline('latex', (capital and '\\Cref{' or '\\cref{') .. table.concat(keys, ',') .. '}')
 end
 
+-- A web address is printed, so that the book works on paper: the text of a link is the address
+-- itself, or the DOI that the address ends with.
 local function Link(el)
   local t = el.target
-  if t:match('^#') or t:match('^https?://') or t:match('^mailto:') then return nil end
+  if t:match('^#') or t:match('^mailto:') then return nil end
+  if t:match('^https?://') then
+    local text = utils.stringify(el.content)
+    local doi = text:match('^doi:(.+)$')
+    if text == t or (doi and t:sub(-#doi) == doi) then return nil end
+    problem('the link "' .. text .. '" hides its address ' .. t .. '; write the address in the text, as <' .. t .. '>')
+    return nil
+  end
   problem('link to "' .. t .. '": the book has no links to files; name the file as code, or use @sec:...')
 end
 
@@ -218,7 +228,7 @@ end
 -- Width of a cell in characters of running text: the longest line, the longest piece that cannot
 -- be broken, and the whole text.
 local function measure(blocks)
-  local line, longest, unit, word, total, broken = 0, 0, 0, 0, 0, false
+  local line, longest, unit, word, total, broken, breaks = 0, 0, 0, 0, 0, false, 0
   local function end_word()
     if word > unit then unit = word end
     word = 0
@@ -228,6 +238,7 @@ local function measure(blocks)
     if line > longest then longest = line end
     line = 0
     broken = true
+    breaks = breaks + 1
   end
   local function add(n, breakable)
     line = line + n
@@ -274,7 +285,7 @@ local function measure(blocks)
   local multi = broken and line > 0
   end_word()
   if line > longest then longest = line end
-  return { nat = longest, unit = unit, total = total, multi = multi }
+  return { nat = longest, unit = unit, total = total, multi = multi, breaks = breaks }
 end
 
 local SIZES = {
@@ -284,15 +295,35 @@ local SIZES = {
 }
 local PAD = 2.0
 
+-- A table in a chapter with tables="whole" is kept on one page: no row of it may be followed by a
+-- page break. A table that is longer than a page cannot be kept whole and is reported.
+local LINE_PT, ROW_PT = 12.5, 15.5
+local too_long = {}
+
+local function unbroken(el, height)
+  if height > 0.88 * TEXT_HEIGHT_PT then
+    too_long[#too_long + 1] = utils.stringify(el.head):sub(1, 60)
+    return el
+  end
+  local tex = pandoc.write(pandoc.Pandoc({ el:walk({ Code = Code }) }), 'latex')
+  return pandoc.RawBlock('latex', (tex:gsub('\\\\\n', '\\\\*\n')))
+end
+
 local function Table(el)
   local n = #el.colspecs
+  local whole = el.attributes.whole == '1'
+  el.attributes.whole = nil
   local nat, unit, total, multi = {}, {}, {}, false
+  local cells = {}
   for j = 1, n do nat[j], unit[j], total[j] = 1, 1, 1 end
   local function rows(list)
     for _, row in ipairs(list) do
+      local sizes = {}
+      cells[#cells + 1] = sizes
       for j, cell in ipairs(row.cells) do
         if j <= n then
           local m = measure(cell.contents)
+          sizes[j] = m
           if m.nat > nat[j] then nat[j] = m.nat end
           if m.unit > unit[j] then unit[j] = m.unit end
           total[j] = total[j] + m.total
@@ -316,6 +347,7 @@ local function Table(el)
 
   if not multi and sum_nat + PAD * n <= SIZES[1].chars then
     for j = 1, n do el.colspecs[j] = { el.colspecs[j][1], nil } end
+    if whole then return unbroken(el, #cells * ROW_PT + 30) end
     return el
   end
 
@@ -369,15 +401,49 @@ local function Table(el)
   for j = 1, n do
     el.colspecs[j] = { el.colspecs[j][1], span * w[j] / sum_w }
   end
-  if not size.cmd then return el end
+  local out = el
+  if whole then
+    -- The height of the table: every row has the lines of its fullest cell.
+    local height = 30
+    for _, sizes in ipairs(cells) do
+      local lines = 1
+      for j = 1, n do
+        local m = sizes[j]
+        if m then
+          local l = math.ceil(1.12 * m.total / (span * w[j] * avail / sum_w)) + m.breaks
+          if l > lines then lines = l end
+        end
+      end
+      height = height + lines * LINE_PT + (ROW_PT - LINE_PT)
+    end
+    out = unbroken(el, height)
+  end
+  if not size.cmd then return out end
   return {
     pandoc.RawBlock('latex', '\\begingroup\\AtBeginEnvironment{longtable}{' .. size.cmd .. '}'),
-    el,
+    out,
     pandoc.RawBlock('latex', '\\endgroup'),
   }
 end
 
 -- ------------------------------------------------------------------------------------------------
+
+local function mark_tables(doc)
+  local whole = false
+  local function mark(t)
+    t.attributes.whole = '1'
+    return t
+  end
+  for i, b in ipairs(doc.blocks) do
+    if b.t == 'Header' and b.level == 1 then
+      whole = b.attributes.tables == 'whole'
+      b.attributes.tables = nil
+    elseif whole then
+      doc.blocks[i] = b.t == 'Table' and mark(b) or b:walk({ Table = mark })
+    end
+  end
+  return doc
+end
 
 local function Pandoc(doc)
   if build_dir then
@@ -387,6 +453,9 @@ local function Pandoc(doc)
   end
   for _, t in ipairs(too_small) do
     io.stderr:write('filter.lua: diagram too small to read, split it or lay it out another way: ' .. t .. '\n')
+  end
+  for _, t in ipairs(too_long) do
+    io.stderr:write('filter.lua: table too long to stay on one page, divide it: ' .. t .. '\n')
   end
   if #problems > 0 then
     io.stderr:write('filter.lua: ' .. #problems .. ' problem(s) in the manuscript:\n')
@@ -398,6 +467,7 @@ end
 
 return {
   { Cite = Cite, Link = Link, Str = Str, RawInline = RawInline, RawBlock = RawBlock },
+  { Pandoc = mark_tables },
   { CodeBlock = CodeBlock, Table = Table },
   { Code = Code },
   { Pandoc = Pandoc },

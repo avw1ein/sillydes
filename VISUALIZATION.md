@@ -1,6 +1,6 @@
 # SillyDES 5.3.1 in pictures: one block of format 5.3.0, layer by layer
 
-SillyDES 5.3.0 reads and writes two file formats. These are the pictures of format 5.3.0 (AES-128 layers), which encryption writes unless the word `des` or the variable `SILLYDES_DES=1` asks for the other one; [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) has the pictures of format 5.2.0 (DES layers), with the same chapters, and section 10 here puts the two formats side by side. Format 5.3.0 is frozen: a change to it needs a new format name and magic.
+SillyDES reads and writes two file formats. These are the pictures of format 5.3.0 (AES-128 layers), which encryption writes unless the word `des` or the variable `SILLYDES_DES=1` asks for the other one; [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) has the pictures of format 5.2.0 (DES layers), with the same chapters, and section 10 here puts the two formats side by side. Format 5.3.0 is frozen: a change to it needs a new format name and magic.
 
 This document draws the way from the key file or the phrase to the keys, and what happens to a single 64-byte block on its way from plaintext to ciphertext. It shows *where* every byte comes from and *where* it goes; the reasons why the construction is built this way are in [ANALYSIS.md](ANALYSIS.md) for this format and in [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both formats, and the code that does it is described in [STRUCTURE.md](STRUCTURE.md). All labels, sizes and offsets were read from [src/sillyaes_cipher.cpp](src/sillyaes_cipher.cpp), [src/keys.cpp](src/keys.cpp), [src/container.cpp](src/container.cpp) and [src/armor.cpp](src/armor.cpp).
 
@@ -776,7 +776,7 @@ One bar cell is one operation. A block costs 28 AES calls for 64 bytes, 0.4375 f
 
 ## 10. The two formats side by side
 
-Program 5.3.0 reads both formats and writes either. The scheme around the core is the same in both: CBC with a per-block tweak, a random salt and IV, whitening, tweak and tag from HMAC-SHA-512, Argon2 for a phrase.
+The program reads both formats and writes either. The scheme around the core is the same in both: CBC with a per-block tweak, a random salt and IV, whitening, tweak and tag from HMAC-SHA-512, Argon2 for a phrase.
 
 | | Format 5.3.0 (AES-128 layers) | Format 5.2.0 (DES layers) |
 |---|---|---|

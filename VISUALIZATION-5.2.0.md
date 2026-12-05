@@ -1,6 +1,6 @@
 # SillyDES 5.3.1 in pictures: one block of format 5.2.0, layer by layer
 
-SillyDES 5.3.0 reads and writes two file formats. These are the pictures of format 5.2.0 (DES layers), which encryption writes when the word `des` or the variable `SILLYDES_DES=1` asks for it; [VISUALIZATION.md](VISUALIZATION.md) has the pictures of format 5.3.0 (AES-128 layers), with the same chapters, and in its section 10 a table of the two formats side by side.
+SillyDES reads and writes two file formats. These are the pictures of format 5.2.0 (DES layers), which encryption writes when the word `des` or the variable `SILLYDES_DES=1` asks for it; [VISUALIZATION.md](VISUALIZATION.md) has the pictures of format 5.3.0 (AES-128 layers), with the same chapters, and in its section 10 a table of the two formats side by side.
 
 This document draws what happens to a single 256-byte block on its way from plaintext to ciphertext. It shows *where* every byte comes from and *where* it goes; the reasons why the construction is built this way are in [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) for this format and in [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both formats, and the code that does it is described in [STRUCTURE.md](STRUCTURE.md). Only encryption is drawn: decryption is the same ladder climbed downwards. All positions and offsets were read from [src/sillydes_cipher.cpp](src/sillydes_cipher.cpp).
 

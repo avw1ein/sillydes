@@ -97,7 +97,11 @@ keep the two in step.
   the size of the page: split it or lay it out another way, keeping every node and edge.
 - **Formulas** as in the documents; a display formula wider than the page is broken with `aligned`.
 - **Tables** are pipe tables; a row cannot be broken over two pages, so a table whose cells hold
-  paragraphs is written as a list.
+  paragraphs is written as a list. A chapter whose heading has `tables="whole"` (the two picture
+  chapters) keeps every table on one page; the build reports a table there that is longer than a
+  page, and it is divided into tables that each fit.
+- **A web address is printed**: `<https://...>`, or a DOI link whose text is the DOI. The build stops
+  on a link that hides its address.
 - **A picture names no section by its number**: it names the subject, and the text next to it gives
   the `@sec:` reference.
 - **Wording:** as in the documents. What is known now; no "weak" or "weakness" about the scheme or

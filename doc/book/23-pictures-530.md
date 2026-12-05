@@ -1,8 +1,8 @@
-# Format 5.3.0 in pictures {#ch:pictures-530}
+# Format 5.3.0 in pictures {#ch:pictures-530 tables="whole"}
 
 @Sec:rd-4 describes the scheme in words. This chapter draws it for format 5.3.0 (AES-128 layers), the format that encryption writes unless the word `des` or the variable `SILLYDES_DES=1` asks for the other one. It draws the way from the key file or the phrase to the keys, and what happens to a single 64-byte block on its way from plaintext to ciphertext. The pictures show *where* every byte comes from and *where* it goes; the reasons why the construction is built this way are in @ch:aes-core for this format and in [@ch:attacker; @ch:argument] for what holds for both formats, and the code that does it is described in @part:implementation. All labels, sizes and offsets were read from `src/sillyaes_cipher.cpp`, `src/keys.cpp`, `src/container.cpp` and `src/armor.cpp`. Format 5.3.0 is frozen: a change to it needs a new format name and magic.
 
-The chapter can be read next to the description in words: @sec:rd-4-2 has the thirteen steps of a block and the table of the keys, and @sec:rd-4-3 has what is written to the file. That description numbers the keys and the whitening values from 1; the pictures number them, and the layers, from 0, so key1 and whitening 1 of its step 1 are $k_0$ and $W_0$ here. SillyDES 5.3.0 reads and writes two file formats: @ch:pictures-520 has the pictures of format 5.2.0 (DES layers), with the same sections in the same order, and @sec:v53-10 at the end of this chapter puts the two formats side by side.
+The chapter can be read next to the description in words: @sec:rd-4-2 has the thirteen steps of a block and the table of the keys, and @sec:rd-4-3 has what is written to the file. That description numbers the keys and the whitening values from 1; the pictures number them, and the layers, from 0, so key1 and whitening 1 of its step 1 are $k_0$ and $W_0$ here. SillyDES reads and writes two file formats: @ch:pictures-520 has the pictures of format 5.2.0 (DES layers), with the same sections in the same order, and @sec:v53-10 at the end of this chapter puts the two formats side by side.
 
 The pictures are of two kinds. The first kind is drawn in fixed-width type: the layout of a file or of a message with the offsets of its fields, the block as a grid, and byte maps, in which a column is a byte, a piece or a word and the rows are the steps, read from top to bottom. @Sec:v53-0 has the terms and the glyphs of the byte maps. The second kind is a diagram of boxes and arrows, in which an arrow leads from what goes into a step to what comes out of it. The colours mean the same in every diagram but one, the picture of the quarter shuffle in @sec:v53-5-1, where a colour is a word. Where a diagram shows when something is computed, grey is what comes in, a pale blue is done once per file and amber for every block. Where it shows the path of a block, yellow is a whitening XOR, red is AES, or the whole core where it is drawn as one box, green is a quarter shuffle, and blue is the tweak and the chain. In all pictures `⊕` is XOR, `‖` joins two byte strings, `B` after a number is bytes, and an index follows an underscore, so `c_(i-1)` is the $c_{i-1}$ of the text.
 
@@ -917,7 +917,9 @@ One bar cell is one operation. A block costs 28 AES calls for 64 bytes, 0.4375 f
 
 ## The two formats side by side {#sec:v53-10}
 
-Program 5.3.0 reads both formats and writes either. The scheme around the core is the same in both: CBC with a per-block tweak, a random salt and IV, whitening, tweak and tag from HMAC-SHA-512, Argon2 for a phrase.
+The program reads both formats and writes either. The scheme around the core is the same in both: CBC with a per-block tweak, a random salt and IV, whitening, tweak and tag from HMAC-SHA-512, Argon2 for a phrase.
+
+The comparison is in three tables. The first has the format as a whole and its core:
 
 | | Format 5.3.0 (AES-128 layers) | Format 5.2.0 (DES layers) |
 |---|---|---|
@@ -931,6 +933,11 @@ Program 5.3.0 reads both formats and writes either. The scheme around the core i
 | Layer cipher calls for a block | 28, 0.4375 for a byte | 256, 1 for a byte |
 | Mixing between the layers | the quarter shuffle: piece $p$ (4 bytes) of word $w$ goes to word $w \oplus p$; the same after each layer but the last, none before the first | the nibble swap: half of every byte goes to the word a stride away; $P_{256}$ before the first layer, then strides 1, 2, 4, 8, 16, 1, 2 after layers 0 to 6 |
 | Words that one changed plaintext bit reaches at the input of layers 0, 1, 2, … | 1, 4, 4, …: all 4 from layer 1 on | 1, 2, 4, 8, 16, 32, …: all 32 from layer 5 on |
+
+The second has the keys, the whitening and the tweak:
+
+| | Format 5.3.0 (AES-128 layers) | Format 5.2.0 (DES layers) |
+|---|---|---|
 | $K$ | the 64 bytes of the key file, or 64 bytes of Argon2 output | the 64 bytes of the key file, or the first 64 of 128 bytes of Argon2 output |
 | Layer keys | the first 16 bytes of HMAC under $K$ of `SillyDES 5.3.0 aes`, the salt and the layer number: 7 calls | the eight keys of 8 bytes that make up $K$ |
 | Key of the HMAC for whitening and tweak | $K_{mask}$ = HMAC under $K$ of `SillyDES 5.3.0 mask` and the salt | $K$ |
@@ -939,6 +946,11 @@ Program 5.3.0 reads both formats and writes either. The scheme around the core i
 | Tweak | 64 bytes; message of 28 bytes: label, block index | 256 bytes; message of 45 bytes: label, salt, block index, slice |
 | HMAC calls for the tweak, per block | 1 | 4 |
 | MAC key | HMAC under $K$ of `SillyDES 5.3.0 mac` and the salt | key file: HMAC under $K$ of `SillyDES 5.2.0 mac`; phrase: the last 64 of the 128 bytes of Argon2 output |
+
+The third has the file, the phrase and the speed:
+
+| | Format 5.3.0 (AES-128 layers) | Format 5.2.0 (DES layers) |
+|---|---|---|
 | Header | 88 bytes: magic 4, KDF bytes 4, salt 16, IV 64 | 280 bytes: magic 4, KDF bytes 4, salt 16, IV 256 |
 | IV | 64 bytes | 256 bytes |
 | Padding | 1 to 64 bytes, random fill; the last byte holds the count of data bytes of the last block (0 to 63) in its low six bits and two random bits above them, XORed with a mask | 1 to 256 bytes, random fill; the last byte is the count of data bytes of the last block (0 to 255), XORed with a mask |

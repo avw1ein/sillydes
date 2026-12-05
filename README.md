@@ -581,7 +581,7 @@ The tests read the access list and the mitigation policies back from the running
 
 ## 9. Error levels
 
-The program can generate sixteen error levels. You can use these in a shell script or in a parent program.
+The program ends with one of seventeen levels: 0 when all went well, and 1 to 16 for an error. You can use these in a shell script or in a parent program.
 
 | Level | Meaning |
 |------:|---------|

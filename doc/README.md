@@ -55,8 +55,9 @@ npm install --prefix build/book/tools @mermaid-js/mermaid-cli
 ```
 
 The build stops when the manuscript has a link to a file, names a Markdown document in its text,
-refers to a label that does not exist, or uses a label twice. It reports a diagram that is too large
-to be read at the size of the page.
+hides a web address behind the words of a link, refers to a label that does not exist, uses a label
+twice, or holds something that is taller than its page. It reports a diagram that is too large to be
+read at the size of the page.
 
 The date on the title page is the date of the last commit, or of today while the tree has changes
 that are not committed, and the version is `PACKAGE_VERSION` in `src/version.h`. With `BOOK_DEBUG=1`
@@ -113,6 +114,9 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
 - **Headings.** `#` is a chapter, `##` a section, `###` a subsection. The label follows the title:
   `## Quantum key search {#sec:a53-5-4}`. A place that holds the text of a second section of a
   document takes its label as `[]{#sec:id}` at the start of the paragraph.
+- **A web address is printed.** A link shows its address, `<https://...>`, or the DOI that the
+  address ends with, `[doi:10.1007/...](https://doi.org/10.1007/...)`, so that the book works on
+  paper. The build stops on a link that hides its address behind other words.
 - **The literature** is in the last appendix. An entry has an anchor, `[]{#ref-matsui-1994}`, and the
   text cites it with a link to that anchor, `[Matsui](#ref-matsui-1994)`.
 - **Diagrams.** A block with the language `mermaid` is a diagram. With
@@ -122,7 +126,11 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   allows and is never wrapped, so its lines stay as they are. A code block with a language (`sh`,
   `bat`, `text`) holds commands or the contents of a file and is wrapped when a line is too long.
 - **Tables** are pipe tables. The filter gives the columns their widths from the text in them. A row
-  cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list.
+  cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list. In a
+  chapter whose heading has `tables="whole"`, as in `# Title {#ch:name tables="whole"}`, no table is
+  broken over two pages: a table that does not fit on the rest of a page starts on the next one. The
+  two chapters with the pictures of the formats are set this way. The build reports a table of such
+  a chapter that is longer than a page; it is divided into tables that each fit.
 - **A picture names no section by its number.** The numbers of the book come from LaTeX, and a
   picture cannot hold a reference: it names the subject, and the text next to it gives the
   reference.
