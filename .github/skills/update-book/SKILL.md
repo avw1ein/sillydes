@@ -92,8 +92,8 @@ keep the two in step.
 - **Headings:** `#` chapter, `##` section, `###` subsection, each with its label after the title.
 - **Literature:** entries in `84-references.md` with `[]{#ref-name}`; cited as `[Name](#ref-name)`.
 - **Diagrams:** a `mermaid` block is a figure (`{.mermaid #fig:name caption="..."}` for a number and
-  a caption). A code block without a language is a text diagram and is never wrapped; one with a
-  language (`sh`, `bat`, `text`) is wrapped. The build says when a diagram is too small to read at
+  a caption). A code block without a language is a text diagram: it is never wrapped and stays on
+  one page. One with a language (`sh`, `bat`, `text`) is wrapped. The build says when a diagram is too small to read at
   the size of the page: split it or lay it out another way, keeping every node and edge.
 - **Formulas** as in the documents; a display formula wider than the page is broken with `aligned`.
 - **Tables** are pipe tables; a row cannot be broken over two pages, so a table whose cells hold

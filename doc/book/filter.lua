@@ -144,12 +144,17 @@ local function verbatim(env, options, text)
     '\\begin{' .. env .. '}' .. options .. '\n' .. text .. '\n\\end{' .. env .. '}')
 end
 
--- A text diagram that fits on a page is not broken over two.
-local function art_options(size, text, room)
+-- A text diagram that fits on a page is set as one box, so that it is not broken over two pages.
+local function art(size, text, room)
   local _, lines = text:gsub('\n', '\n')
-  local whole = (lines + 1) * size * 0.936 <= room
-  return string.format('[fontsize=\\fontsize{%.2fpt}{%.2fpt}\\selectfont,baselinestretch=1%s]', size, size * 0.936,
-    whole and ',samepage=true' or '')
+  local options = string.format('[fontsize=\\fontsize{%.2fpt}{%.2fpt}\\selectfont,baselinestretch=1]',
+    size, size * 0.936)
+  local block = '\\begin{BookArt}' .. options .. '\n' .. text .. '\n\\end{BookArt}'
+  if (lines + 1) * size * 0.936 <= room then
+    block = '\\par\\addvspace{\\medskipamount}\\noindent\\begin{minipage}{\\linewidth}\n' .. block
+      .. '\n\\end{minipage}\\par\\addvspace{\\medskipamount}'
+  end
+  return pandoc.RawBlock('latex', block)
 end
 
 -- The size of a figure in points, from its PDF; nil while the figure has not been rendered.
@@ -215,11 +220,11 @@ local function CodeBlock(el)
   if #el.classes > 0 then return verbatim('BookCode', '', el.text) end
   local n = math.max(longest_line(el.text), 1)
   local size = math.min(ART_MAX_PT, TEXT_WIDTH_PT / (MONO_ADVANCE * n))
-  if size >= ART_MIN_PT then return verbatim('BookArt', art_options(size, el.text, 0.92 * TEXT_HEIGHT_PT), el.text) end
+  if size >= ART_MIN_PT then return art(size, el.text, 0.92 * TEXT_HEIGHT_PT) end
   size = math.min(ART_MAX_PT, TEXT_HEIGHT_PT / (MONO_ADVANCE * n))
   return {
     pandoc.RawBlock('latex', '\\begin{landscape}\n\\vspace*{\\fill}'),
-    verbatim('BookArt', art_options(size, el.text, 0.92 * TEXT_WIDTH_PT), el.text),
+    art(size, el.text, 0.92 * TEXT_WIDTH_PT),
     pandoc.RawBlock('latex', '\\vspace*{\\fill}\n\\end{landscape}'),
   }
 end

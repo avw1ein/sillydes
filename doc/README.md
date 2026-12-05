@@ -123,7 +123,7 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   `{.mermaid #fig:name caption="..."}` it gets a number and a caption. A diagram is set at about two
   thirds of its size, smaller when the page asks for it, and turned onto a page of its own when that
   shows it larger. A code block without a language is a text diagram: it is set as large as the page
-  allows and is never wrapped, so its lines stay as they are. A code block with a language (`sh`,
+  allows, is never wrapped, so its lines stay as they are, and stays on one page. A code block with a language (`sh`,
   `bat`, `text`) holds commands or the contents of a file and is wrapped when a line is too long.
 - **Tables** are pipe tables. The filter gives the columns their widths from the text in them. A row
   cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list.
