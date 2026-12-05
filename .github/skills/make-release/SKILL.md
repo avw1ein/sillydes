@@ -160,16 +160,29 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
    `build/ci/sillydes` with no arguments must print the new version. Check the SBOM's
    `metadata.component.version` in `build/ci/sillydes.cdx.json`. The build directory is git-ignored;
    never commit anything from it.
-8. Bring the book in step (the skill update-book has the steps). The new section of `CHANGELOG.md`
-   goes into `doc/book/81-release-history.md` as the first release, with the label `sec:cl-X-Y-Z`;
-   `doc/book/build.sh check` lists it and everything else that the documents changed since the book
-   was last brought in step, and must report nothing when you are done. Then `doc/book/build.sh sync`
-   and `doc/book/build.sh pdf`. The title page takes the version from `PACKAGE_VERSION` and, while the
-   tree has changes that are not committed, the date of today: look at the first page of
-   `doc/SillyDES.pdf`. `rm -rf build` in step 7 removed a Mermaid command line that was installed
-   under `build/book/tools`; it is needed only when a diagram changed (`doc/README.md`). Without
-   pandoc and LuaLaTeX on the machine, bring the chapters in step, run `sync`, and tell the user that
-   the PDF still has to be built.
+8. Bring the book in step (the skill update-book has the steps). The book is part of the release:
+   `doc/SillyDES.pdf` at the tag has the version of the release on its title page and the release in
+   its release history.
+   - The new section of `CHANGELOG.md` goes into `doc/book/81-release-history.md` as the first
+     release, `## Version X.Y.Z (YYYY-MM-DD) {#sec:cl-X-Y-Z}`, with its subsections as
+     `### Documentation {-}` and its text in the terms of the book (`@sec:` references, no names of
+     Markdown documents). The section `Unreleased` of that chapter stays, and says that nothing has
+     been added after release X.Y.Z.
+   - `doc/book/build.sh check` lists the new section and everything else that the documents changed
+     since the book was last brought in step. Then `doc/book/build.sh sync`, after which `check` must
+     report that the book is in step, and `doc/book/build.sh pdf`.
+   - The title page takes the version from `PACKAGE_VERSION` and, while the tree has changes that are
+     not committed, the date of today. Check both, and the release in the history:
+     ```sh
+     pdftotext -l 1 doc/SillyDES.pdf - | grep -E 'Version X\.Y\.Z|20[0-9]{2}'
+     pdftotext doc/SillyDES.pdf - | grep -c 'Version X\.Y\.Z (YYYY-MM-DD)'    # 2: the contents and the appendix
+     ```
+   - `rm -rf build` in step 7 removes a Mermaid command line that was installed under
+     `build/book/tools`. It is needed only when a diagram changed (`doc/README.md`); to keep it, move
+     `build/book/tools` aside before step 7 and back after it.
+   - Without pandoc and LuaLaTeX on the machine, bring the chapters in step, run `sync`, and tell the
+     user that the PDF still has to be built: a release does not go out with a book of the release
+     before it.
 9. Commit only the intended files with a message such as `Release X.Y.Z` (add the co-author trailer
    if the rules you work under require it). The commit must contain no unrelated changes.
 
@@ -214,8 +227,8 @@ release, with this `Do:` line, `release` as the workflow to expect and a time bu
 The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
 watch the release run of the tag. When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md for vX.Y.Z and report their output: the release URL, the names of
-the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, and
-the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
+the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, the
+two hashes of doc/SillyDES.pdf, and the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
 tail of its log, and do nothing else: delete no tag and no release.
 ```
 
@@ -243,6 +256,14 @@ gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes -
 chmod +x "$d/sillydes-X.Y.Z-linux-x86_64" && "$d/sillydes-X.Y.Z-linux-x86_64" | head -1   # banner shows X.Y.Z
 ```
 
+The book at the tag is the one that was built for the release: the blob of `doc/SillyDES.pdf` on
+GitHub is the blob of the release commit.
+
+```sh
+gh api "repos/avw1ein/sillydes/contents/doc/SillyDES.pdf?ref=vX.Y.Z" --jq '"\(.sha) \(.size)"'
+git rev-parse vX.Y.Z:doc/SillyDES.pdf                                    # the same hash
+```
+
 Do the two attestation commands for each of the five binaries, or at least for one per system.
 A release has two attestations for each binary. Without a predicate type `gh` checks the build
 provenance; the SBOM attestation needs its type named. Releases 5.1.1 and 5.2.0 have the SBOM
@@ -250,8 +271,8 @@ attestation only, so for them the first command ends in `HTTP 404`, which says n
 release. A dry run skips the provenance step: if it fails on the tag, nothing is published yet (section 7). `gh attestation` needs gh 2.49 or newer; Ubuntu's own package
 is older (the packages of cli.github.com are current).
 
-Report to the user: the release URL, the commit SHA, the SHA-256 of each binary, and whether a format
-was added. Clean up the temp directory.
+Report to the user: the release URL, the commit SHA, the SHA-256 of each binary, whether a format
+was added, and that the book at the tag has the version of the release. Clean up the temp directory.
 
 ## 7. When something goes wrong
 

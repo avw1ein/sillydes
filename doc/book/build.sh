@@ -84,6 +84,7 @@ sections() {
         if (level == 2) parent = id; else if (id !~ /^[0-9]/) id = parent "-" id
         start(key "-" id, title)
       }
+      /^\[[^]]+\]: https?:/ { next }   # the link definitions at the end of the changelog
       out != "" { print > target }
       END { exit bad }
     ' "$root/$file"
