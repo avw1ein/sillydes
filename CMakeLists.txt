@@ -32,6 +32,7 @@ option(SILLYDES_HW_AES "Build the AES code for the AES instructions of the CPU (
 option(SILLYDES_REGENERATE_SBOX "Add the target regenerate_sbox, which rewrites src/des_sbox_ct.h" OFF)
 option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS-5.2.0.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp; ANALYSIS.md section 6.2), and the target check_design: the design study of format 5.3.0 (tools/mix_*.cpp; ANALYSIS.md sections 6.2, 6.7 and 12.4)" OFF)
 option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): the time of one key guess against SillyDES in both formats and against AES-256, section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md. Needs x86-64 with AES-NI and the OpenSSL 3 development files of the system" OFF)
+option(SILLYDES_BOOK "Add the targets book, which builds doc/SillyDES.pdf from the manuscript in doc/book (needs pandoc and LuaLaTeX), and book_check, which lists the sections of the documents that changed since the book was written (doc/README.md)" OFF)
 set(SILLYDES_REGENERATE_UNICODE "" CACHE PATH
     "Directory with the Unicode data files of the pinned version (tools/fetch_ucd.sh fills it); adds the targets regenerate_unicode and check_unicode and the test unicode_check")
 
@@ -260,6 +261,24 @@ if(SILLYDES_REGENERATE_UNICODE)
     COMMAND unicode_conformance ${UCD}/NormalizationTest.txt
     DEPENDS gen_unicode unicode_conformance
     COMMENT "Checking src/unicode_tables.h against the Unicode data"
+    VERBATIM)
+endif()
+
+# The book: doc/SillyDES.pdf, set from the manuscript in doc/book (doc/README.md). The PDF is
+# committed, so this is never part of a normal build.
+if(SILLYDES_BOOK)
+  find_program(SILLYDES_BOOK_BASH bash REQUIRED)
+  set(SILLYDES_BOOK_BUILD ${CMAKE_COMMAND} -E env BOOK_BUILD=${CMAKE_BINARY_DIR}/book
+      ${SILLYDES_BOOK_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/doc/book/build.sh)
+  add_custom_target(book
+    COMMAND ${SILLYDES_BOOK_BUILD} pdf
+    COMMENT "Building doc/SillyDES.pdf"
+    USES_TERMINAL
+    VERBATIM)
+  add_custom_target(book_check
+    COMMAND ${SILLYDES_BOOK_BUILD} check
+    COMMENT "Checking the book against the documents"
+    USES_TERMINAL
     VERBATIM)
 endif()
 

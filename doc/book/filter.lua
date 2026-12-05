@@ -1,0 +1,404 @@
+-- Pandoc filter of the SillyDES book: turns the chapter files into the LaTeX that book.tex expects.
+--
+--   @sec:label, [@sec:a; @sec:b]   a reference by number: "section 9.4", "sections 9.4 and 12"
+--   @Sec:label                     the same with a capital, for the start of a sentence
+--   ```mermaid                     a diagram, set from figures/<hash>.pdf (build.sh figures makes it)
+--   ``` without a language         a text diagram, set as large as the page allows, never wrapped
+--   ``` with a language            commands and file contents, wrapped when a line is too long
+--   tables                         column widths from the text in the columns
+--
+-- The book stands alone, so the filter stops the build on a link to a file, on the name of a
+-- Markdown document and on anything else that would not reach the page.
+
+local utils = pandoc.utils
+local problems = {}
+local function problem(msg) problems[#problems + 1] = msg end
+
+local build_dir = os.getenv('BOOK_BUILD')
+local used_figures = {}
+
+local REF_PREFIXES = { sec = true, ch = true, part = true, fig = true, tab = true }
+
+-- References -------------------------------------------------------------------------------------
+
+local function Cite(el)
+  local keys, capital = {}, false
+  for _, c in ipairs(el.citations) do
+    local id = c.id
+    local first = id:sub(1, 1)
+    if first:match('%u') then
+      capital = true
+      id = first:lower() .. id:sub(2)
+    end
+    if not REF_PREFIXES[id:match('^(%a+):') or ''] then
+      problem('"@' .. c.id .. '" is not a reference to a label (write \\@ for an at sign in text)')
+    end
+    keys[#keys + 1] = id
+  end
+  return pandoc.RawInline('latex', (capital and '\\Cref{' or '\\cref{') .. table.concat(keys, ',') .. '}')
+end
+
+local function Link(el)
+  local t = el.target
+  if t:match('^#') or t:match('^https?://') or t:match('^mailto:') then return nil end
+  problem('link to "' .. t .. '": the book has no links to files; name the file as code, or use @sec:...')
+end
+
+-- A file of the repository may be named, in code. Running text does not send the reader to a
+-- Markdown document, and a reference that the port could not resolve does not get through.
+local function Str(el)
+  local s = el.text
+  if s:find('\u{27E6}', 1, true) or s:find('\u{27E7}', 1, true) then
+    problem('"' .. s .. '": an open reference, to be replaced by @sec:...')
+  elseif s:find('%.md%f[%W]') then
+    problem('"' .. s .. '" names a Markdown document; refer to the chapter or section of the book')
+  end
+end
+
+-- Code in running text. A long name may be broken after an underscore, a slash, a dot and the like,
+-- and between the words of a camel-case name, so that it does not stick out of a narrow column.
+local TEX_ESCAPE = {
+  ['\\'] = '\\textbackslash{}', ['{'] = '\\{', ['}'] = '\\}', ['$'] = '\\$', ['&'] = '\\&', ['#'] = '\\#',
+  ['^'] = '\\textasciicircum{}', ['_'] = '\\_', ['~'] = '\\textasciitilde{}', ['%'] = '\\%',
+  ['-'] = '-{}', ["'"] = '\\textquotesingle{}', ['"'] = '\\textquotedbl{}', ['`'] = '\\textasciigrave{}',
+}
+-- The pieces of a word of code between the places where it may be broken.
+local function code_pieces(token)
+  if (utf8.len(token) or #token) <= 14 then return { token } end
+  local pieces, start = {}, 1
+  for i = 1, #token - 1 do
+    local c, nxt = token:sub(i, i), token:sub(i + 1, i + 1)
+    if (c:match('[_/.:(,=%-]') and nxt:match('[%w<"]')) or (c:match('%l') and nxt:match('%u')) then
+      pieces[#pieces + 1] = token:sub(start, i)
+      start = i + 1
+    end
+  end
+  pieces[#pieces + 1] = token:sub(start)
+  return pieces
+end
+
+local function Code(el)
+  local out = {}
+  for token, space in el.text:gmatch('(%S*)(%s*)') do
+    for k, piece in ipairs(code_pieces(token)) do
+      if k > 1 then out[#out + 1] = '\\allowbreak{}' end
+      out[#out + 1] = piece:gsub('.', TEX_ESCAPE)
+    end
+    if space ~= '' then out[#out + 1] = ' ' end
+  end
+  return pandoc.RawInline('latex', '\\texttt{' .. table.concat(out) .. '}')
+end
+
+local function RawInline(el)
+  if el.format == 'tex' or el.format == 'latex' then
+    problem('"' .. el.text .. '" is read as LaTeX; write a backslash in text as \\\\ or put it in code')
+    return nil
+  end
+  if el.format ~= 'html' then return nil end
+  local t = el.text
+  if t:match('^<br%s*/?>$') then return pandoc.LineBreak() end
+  local id = t:match('^<a%s+id="([^"]+)"%s*>$')
+  if id then return pandoc.Span({}, pandoc.Attr(id)) end
+  if t == '</a>' then return {} end
+  problem('HTML "' .. t .. '" does not reach the page; write it in Markdown')
+  return {}
+end
+
+local function RawBlock(el)
+  if el.format ~= 'html' then return nil end
+  if el.text:match('^<!%-%-') then return {} end
+  problem('HTML block "' .. el.text:sub(1, 60) .. '" does not reach the page')
+  return {}
+end
+
+-- Diagrams and code ------------------------------------------------------------------------------
+
+local TEXT_WIDTH_PT = 425      -- 150 mm
+local TEXT_HEIGHT_PT = 640     -- the long side of the type area, for a diagram on a turned page
+local MONO_ADVANCE = 0.602 * 0.80
+local ART_MAX_PT = 10.5
+local ART_MIN_PT = 7.5
+
+local function longest_line(text)
+  local n = 0
+  for line in (text .. '\n'):gmatch('(.-)\n') do
+    local len = utf8.len(line) or #line
+    if len > n then n = len end
+  end
+  return n
+end
+
+local function verbatim(env, options, text)
+  return pandoc.RawBlock('latex',
+    '\\begin{' .. env .. '}' .. options .. '\n' .. text .. '\n\\end{' .. env .. '}')
+end
+
+-- A text diagram that fits on a page is not broken over two.
+local function art_options(size, text, room)
+  local _, lines = text:gsub('\n', '\n')
+  local whole = (lines + 1) * size * 0.936 <= room
+  return string.format('[fontsize=\\fontsize{%.2fpt}{%.2fpt}\\selectfont,baselinestretch=1%s]', size, size * 0.936,
+    whole and ',samepage=true' or '')
+end
+
+-- The size of a figure in points, from its PDF; nil while the figure has not been rendered.
+local book_dir = PANDOC_SCRIPT_FILE:match('^(.*)/[^/]*$') or '.'
+local function figure_size(hash)
+  local f = io.open(book_dir .. '/figures/' .. hash .. '.pdf', 'rb')
+  if not f then return nil end
+  local data = f:read('a')
+  f:close()
+  local w, h = data:match('/MediaBox%s*%[%s*[%d.]+%s+[%d.]+%s+([%d.]+)%s+([%d.]+)%s*%]')
+  return tonumber(w), tonumber(h)
+end
+
+local FIGURE_SCALE = 0.68       -- the text of a diagram comes out at about 8 pt
+local FIGURE_MIN = 0.5          -- below this it cannot be read
+local too_small = {}
+
+local function mermaid(el)
+  local hash = utils.sha1(el.text):sub(1, 16)
+  used_figures[#used_figures + 1] = hash
+  if build_dir then
+    local f = assert(io.open(build_dir .. '/mermaid/' .. hash .. '.mmd', 'w'))
+    f:write(el.text, '\n')
+    f:close()
+  end
+  local scale = tonumber(el.attributes.scale) or FIGURE_SCALE
+  local caption = el.attributes.caption
+  -- A diagram that is too wide for the page is turned onto a page of its own when it is larger there.
+  local turned = false
+  local w, h = figure_size(hash)
+  if w and h then
+    local room = caption and 30 or 0
+    local upright = math.min(scale, TEXT_WIDTH_PT / w, (0.86 * TEXT_HEIGHT_PT - room) / h)
+    local sideways = math.min(scale, TEXT_HEIGHT_PT / w, (0.92 * TEXT_WIDTH_PT - room) / h)
+    turned = upright < FIGURE_MIN and sideways > 1.2 * upright
+    local set = turned and sideways or upright
+    if set < FIGURE_MIN then
+      too_small[#too_small + 1] = string.format('%d%% (%d x %d pt): %s', math.floor(set * 100 + 0.5), math.floor(w), math.floor(h),
+        (el.text:gsub('%s+', ' ')):sub(1, 70))
+    end
+  end
+  local graphic = string.format('\\adjustbox{scale=%.2f,max width=\\linewidth,max totalheight=%s\\textheight}'
+    .. '{\\includegraphics{figures/%s.pdf}}', scale, turned and '0.84' or '0.86', hash)
+  local open = turned and '\\begin{landscape}\n\\vspace*{\\fill}\n' or ''
+  local close = turned and '\n\\vspace*{\\fill}\n\\end{landscape}' or ''
+  if not caption then
+    return pandoc.RawBlock('latex', open .. '\\begin{center}\n' .. graphic .. '\n\\end{center}' .. close)
+  end
+  local inlines = utils.blocks_to_inlines(pandoc.read(caption, 'markdown').blocks)
+  local cap = { pandoc.RawInline('latex', '\\caption{') }
+  for _, i in ipairs(inlines) do cap[#cap + 1] = i end
+  cap[#cap + 1] = pandoc.RawInline('latex', '}'
+    .. (el.identifier ~= '' and ('\\label{' .. el.identifier .. '}') or ''))
+  return {
+    pandoc.RawBlock('latex', open .. '\\begin{figure}[H]\n\\centering\n' .. graphic),
+    pandoc.Plain(cap),
+    pandoc.RawBlock('latex', '\\end{figure}' .. close),
+  }
+end
+
+local function CodeBlock(el)
+  if el.classes:includes('mermaid') then return mermaid(el) end
+  if #el.classes > 0 then return verbatim('BookCode', '', el.text) end
+  local n = math.max(longest_line(el.text), 1)
+  local size = math.min(ART_MAX_PT, TEXT_WIDTH_PT / (MONO_ADVANCE * n))
+  if size >= ART_MIN_PT then return verbatim('BookArt', art_options(size, el.text, 0.92 * TEXT_HEIGHT_PT), el.text) end
+  size = math.min(ART_MAX_PT, TEXT_HEIGHT_PT / (MONO_ADVANCE * n))
+  return {
+    pandoc.RawBlock('latex', '\\begin{landscape}\n\\vspace*{\\fill}'),
+    verbatim('BookArt', art_options(size, el.text, 0.92 * TEXT_WIDTH_PT), el.text),
+    pandoc.RawBlock('latex', '\\vspace*{\\fill}\n\\end{landscape}'),
+  }
+end
+
+-- Tables -----------------------------------------------------------------------------------------
+
+-- Width of a cell in characters of running text: the longest line, the longest piece that cannot
+-- be broken, and the whole text.
+local function measure(blocks)
+  local line, longest, unit, word, total, broken = 0, 0, 0, 0, 0, false
+  local function end_word()
+    if word > unit then unit = word end
+    word = 0
+  end
+  local function end_line()
+    end_word()
+    if line > longest then longest = line end
+    line = 0
+    broken = true
+  end
+  local function add(n, breakable)
+    line = line + n
+    total = total + n
+    if breakable then end_word() else word = word + n end
+  end
+  -- Bold text is wider than the text around it.
+  local doc = pandoc.Div(blocks):walk({
+    Strong = function(b)
+      return b:walk({ Str = function(x) return pandoc.Str(x.text .. ('x'):rep(math.ceil(#x.text * 0.2))) end })
+    end,
+  })
+  doc:walk({
+    traverse = 'topdown',
+    Str = function(s)
+      for piece in s.text:gmatch('[^-/]*[-/]?') do
+        if piece ~= '' then
+          add(utf8.len(piece) or #piece, false)
+          if piece:match('[-/]$') then end_word() end
+        end
+      end
+    end,
+    Space = function() add(1, true) end,
+    SoftBreak = function() add(1, true) end,
+    LineBreak = function() end_line() end,
+    Math = function(m)
+      end_word()
+      add(math.ceil(#m.text * 0.5), false)
+      end_word()
+    end,
+    Code = function(c)
+      for token in c.text:gmatch('%S+') do
+        end_word()
+        for _, piece in ipairs(code_pieces(token)) do
+          add(math.ceil((utf8.len(piece) or #piece) * 1.12), false)
+          end_word()
+        end
+        add(1, true)
+      end
+    end,
+    Para = function() if line > 0 then end_line() end end,
+    Plain = function() if line > 0 then end_line() end end,
+  })
+  local multi = broken and line > 0
+  end_word()
+  if line > longest then longest = line end
+  return { nat = longest, unit = unit, total = total, multi = multi }
+end
+
+local SIZES = {
+  { cmd = nil, chars = 88 },
+  { cmd = '\\footnotesize', chars = 98 },
+  { cmd = '\\scriptsize', chars = 111 },
+}
+local PAD = 2.0
+
+local function Table(el)
+  local n = #el.colspecs
+  local nat, unit, total, multi = {}, {}, {}, false
+  for j = 1, n do nat[j], unit[j], total[j] = 1, 1, 1 end
+  local function rows(list)
+    for _, row in ipairs(list) do
+      for j, cell in ipairs(row.cells) do
+        if j <= n then
+          local m = measure(cell.contents)
+          if m.nat > nat[j] then nat[j] = m.nat end
+          if m.unit > unit[j] then unit[j] = m.unit end
+          total[j] = total[j] + m.total
+          multi = multi or m.multi
+        end
+      end
+    end
+  end
+  rows(el.head.rows)
+  for _, body in ipairs(el.bodies) do
+    rows(body.head)
+    rows(body.body)
+  end
+  rows(el.foot.rows)
+
+  local sum_nat, sum_unit = 0, 0
+  for j = 1, n do
+    sum_nat = sum_nat + nat[j]
+    sum_unit = sum_unit + math.min(unit[j], nat[j])
+  end
+
+  if not multi and sum_nat + PAD * n <= SIZES[1].chars then
+    for j = 1, n do el.colspecs[j] = { el.colspecs[j][1], nil } end
+    return el
+  end
+
+  local size = SIZES[#SIZES]
+  for _, s in ipairs(SIZES) do
+    if sum_unit + PAD * n <= s.chars then size = s break end
+  end
+  local avail = size.chars - PAD * n
+
+  -- Every column starts with what it cannot do without; the rest goes to the columns that
+  -- still wrap, by the root of their text, and no column gets more than its longest line.
+  local w, open = {}, {}
+  local used = 0
+  for j = 1, n do
+    w[j] = math.min(unit[j] + 1, nat[j])
+    used = used + w[j]
+    open[j] = w[j] < nat[j]
+  end
+  local rest = avail - used
+  while rest > 0.5 do
+    local weight = 0
+    for j = 1, n do if open[j] then weight = weight + math.sqrt(total[j]) end end
+    if weight == 0 then break end
+    local given = 0
+    for j = 1, n do
+      if open[j] then
+        local share = rest * math.sqrt(total[j]) / weight
+        local room = nat[j] - w[j]
+        if share >= room then
+          share = room
+          open[j] = false
+        end
+        w[j] = w[j] + share
+        given = given + share
+      end
+    end
+    rest = rest - given
+    if given < 0.01 then break end
+  end
+
+  if os.getenv('BOOK_DEBUG') then
+    for j = 1, n do
+      io.stderr:write(string.format('table column %d: unit %d, longest line %d, text %d, width %.1f of %d\n',
+        j, unit[j], nat[j], total[j], w[j], avail))
+    end
+  end
+  local sum_w = 0
+  for j = 1, n do sum_w = sum_w + w[j] end
+  local span = math.min(1, (sum_w + PAD * n) / size.chars)
+  if span > 0.9 then span = 1 end
+  for j = 1, n do
+    el.colspecs[j] = { el.colspecs[j][1], span * w[j] / sum_w }
+  end
+  if not size.cmd then return el end
+  return {
+    pandoc.RawBlock('latex', '\\begingroup\\AtBeginEnvironment{longtable}{' .. size.cmd .. '}'),
+    el,
+    pandoc.RawBlock('latex', '\\endgroup'),
+  }
+end
+
+-- ------------------------------------------------------------------------------------------------
+
+local function Pandoc(doc)
+  if build_dir then
+    local f = assert(io.open(build_dir .. '/mermaid/used.txt', 'w'))
+    for _, hash in ipairs(used_figures) do f:write(hash, '\n') end
+    f:close()
+  end
+  for _, t in ipairs(too_small) do
+    io.stderr:write('filter.lua: diagram too small to read, split it or lay it out another way: ' .. t .. '\n')
+  end
+  if #problems > 0 then
+    io.stderr:write('filter.lua: ' .. #problems .. ' problem(s) in the manuscript:\n')
+    for _, p in ipairs(problems) do io.stderr:write('  ' .. p .. '\n') end
+    if not os.getenv('BOOK_DRAFT') then os.exit(1) end
+  end
+  return doc
+end
+
+return {
+  { Cite = Cite, Link = Link, Str = Str, RawInline = RawInline, RawBlock = RawBlock },
+  { CodeBlock = CodeBlock, Table = Table },
+  { Code = Code },
+  { Pandoc = Pandoc },
+}

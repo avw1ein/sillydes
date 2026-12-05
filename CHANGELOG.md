@@ -24,6 +24,16 @@ the section of the tag's version as the text of the GitHub Release.
   layers and why a layer is worth a factor of 2^188 in the texts of a count. Section 14 describes
   the programs of the design study and says which of its figures are derived, which are counted in
   scaled models and which rest on an assumption.
+- New: the book, [doc/SillyDES.pdf](doc/SillyDES.pdf). It holds everything that the documents say as
+  one PDF that stands alone and reads from start to end: the program, the scheme, the security
+  reasoning, the code and the tests, with the release history, the licences and the literature as
+  appendices. Its introduction sets out the three costs of an attack and says how the project was
+  made. The text is a manuscript of its own in `doc/book`, a chapter to a file, and is set in two
+  stages, with pandoc and with LuaLaTeX. With `-DSILLYDES_BOOK=ON` the target `book` builds the PDF
+  and the target `book_check` lists the sections of the documents that changed since they were
+  carried into the book. [doc/README.md](doc/README.md) has the build and the conventions,
+  [STRUCTURE.md](STRUCTURE.md), sections 9 and 10, what a maintainer does, and the skill
+  `.github/skills/update-book/SKILL.md` the same for AI assistants.
 
 ## [5.3.1] - 2026-12-03
 

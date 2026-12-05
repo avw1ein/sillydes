@@ -4,7 +4,7 @@
 
 Every document says what is known now: README.md, SECURITY.md, STRUCTURE.md, TESTING.md, the three analysis
 documents (ANALYSIS.md, ANALYSIS-5.2.0.md, ANALYSIS-COMMON.md), the two picture documents, every section of
-CHANGELOG.md, and the comments in the code. Do not refer to, correct or argue with what
+CHANGELOG.md, the chapters of the book in doc/book, and the comments in the code. Do not refer to, correct or argue with what
 an earlier text said.
 
 - Do not write "earlier revisions said", "was given as", "is now", "no longer", "corrected", "superseded",
@@ -20,6 +20,21 @@ an earlier text said.
 - In your answers to the user you may say what you changed. In the files you may not.
 
 The same rule for maintainers is in STRUCTURE.md, section 10. Keep the two in step.
+
+## The book follows the documents
+
+doc/SillyDES.pdf is everything that the documents say as one book that stands alone. Its text is a
+manuscript of its own in doc/book, a chapter to a file, and every section of a document has a label there.
+
+- When you change a Markdown document, make the same change in the chapter that holds that section, in the
+  same task. `doc/book/build.sh check` lists the sections that changed and the label of each in the book.
+  Then run `doc/book/build.sh sync`, and `doc/book/build.sh pdf` when pandoc and LuaLaTeX are there; without
+  them say that the PDF was not built.
+- The text of the book names no Markdown document and has no link to a file: it refers to its own chapters
+  and sections with `@sec:...`. Its build stops on anything else.
+- Load the skill update-book ([skills/update-book/SKILL.md](skills/update-book/SKILL.md)) before you edit a
+  chapter: it has the steps, the conventions of the manuscript and the checks. doc/README.md has the same
+  for maintainers.
 
 ## GitHub Actions runs are started and watched by a small model
 

@@ -1,0 +1,113 @@
+---
+name: update-book
+description: Bring the SillyDES book (doc/SillyDES.pdf, manuscript in doc/book) in step with the Markdown documents, or edit a chapter of it. Use after any change to README.md, SECURITY.md, STRUCTURE.md, TESTING.md, the ANALYSIS documents, the VISUALIZATION documents or CHANGELOG.md, when asked to update, rebuild or check the book or the PDF, when editing doc/book/*.md, book.tex, filter.lua or build.sh, and as part of a release. Gives the check that lists what changed, how a section of a document maps to a label in the book, the conventions of the manuscript, the build and its tools, and what to verify before committing.
+---
+
+# Keeping the book in step
+
+`doc/SillyDES.pdf` is everything the Markdown documents of the repository say, as one book that
+stands alone: its reader has only the PDF. Its text is a manuscript of its own, `doc/book/NN-name.md`,
+a chapter to a file, written for reading from start to end. The Markdown documents stay the place
+where a change is made first; the book follows. `doc/README.md` describes the same for maintainers;
+keep the two in step.
+
+## The loop
+
+1. **See what changed.**
+
+   ```sh
+   doc/book/build.sh check
+   ```
+
+   It needs only git, awk and sha256sum. For every section of a document whose text differs from
+   what was last carried into the book it prints the label of the place in the book, the document
+   with the line, and the `git diff` that shows the change:
+
+   ```
+   changed:  a53-6-2          ANALYSIS.md:304  6.2 The core without the tweak: pieces of a word
+             in the book: sec:a53-6-2;  see: git diff 33edc71 -- ANALYSIS.md
+   new section:  rd-2-7       README.md:310  2.7 ...
+   ```
+
+   "The book is in step with the documents." means that there is nothing to do but build.
+
+2. **Find the place.** `grep -n 'sec:a53-6-2' doc/book/*.md` gives the chapter and the heading (or
+   the paragraph that starts with `[]{#sec:...}`). The id of a section is the key of its document and
+   its number: `rd` README, `se` SECURITY, `st` STRUCTURE, `te` TESTING, `ac` ANALYSIS-COMMON, `a53`
+   ANALYSIS, `a52` ANALYSIS-5.2.0, `v53` VISUALIZATION, `v52` VISUALIZATION-5.2.0, `cl` CHANGELOG;
+   a heading without a number has its words (`rd-history`, `rd-1-first-run`, `cl-5-3-1`), and the
+   text before the first section of a document is `-lead`. `doc/book/build.sh sections` lists all.
+   The check prints the label of the place for each section (`in the book: sec:cl-5-3-1`); it is
+   the third column of `doc/book/sources.tsv`, and a section without a label of its own is held by
+   the section or chapter named there.
+
+3. **Make the same change in the chapter.** Read the diff of the document and change the chapter so
+   that it says the same. The chapter is not a copy: its sentences may differ, references are
+   `@sec:` labels, and talk of documents is talk of chapters. So port the change, do not paste the
+   section over the chapter.
+   - A figure or a finding that changed is replaced in every chapter that names it:
+     `grep -n '<old figure>' doc/book/*.md` before you finish. The book follows the rule of the
+     documents: it says what is known now and nothing about what a text said before.
+   - A new section gets a place where it reads well and a heading with its label,
+     `## Title {#sec:<id>}`. A new release in the changelog becomes the first section of
+     `81-release-history.md`, `## Version X.Y.Z (date) {#sec:cl-X-Y-Z}`, with its subsections as
+     `### Added {-}`.
+   - A section that was removed from a document is removed from the chapter, with its label, after
+     checking that nothing refers to it (`grep -n '@[Ss]ec:<id>' doc/book/*.md`).
+   - A new section that the book leaves out on purpose (a table of contents, a list of the other
+     documents) gets `omit` in the third column of `doc/book/sources.tsv` after the sync.
+
+4. **Record and build.**
+
+   ```sh
+   doc/book/build.sh sync     # records the documents as carried over; check must then report nothing
+   doc/book/build.sh pdf      # both stages; writes doc/SillyDES.pdf
+   ```
+
+   `build.sh draft doc/book/<chapter>.md` sets one chapter to `build/book/draft.pdf` in a few
+   seconds and is the way to look at a change; references to other chapters stay open in it.
+
+5. **Commit together** the document, the chapters, `doc/book/sources.tsv`, new or removed files in
+   `doc/book/figures/` and `doc/SillyDES.pdf`. A push starts the `build` workflow like any other
+   push: it is the work of the runner monitor, and only when the owner asked for a runner result.
+
+## What the build needs
+
+- pandoc 3 and LuaLaTeX with latexmk (`doc/README.md` has the packages). Without them, do steps 1 to
+  3 and `sync`, and tell the user that the PDF was not built and how to build it.
+- A Mermaid diagram that is new or changed is rendered by `mmdc` (npm package
+  `@mermaid-js/mermaid-cli`, with a headless Chrome), looked for on the `PATH`, in `MMDC` and in
+  `build/book/tools`. All other diagrams come from `doc/book/figures/`. If a diagram changed and
+  `mmdc` is not there, say so; do not leave the old figure in place of the new diagram.
+
+## The manuscript
+
+- **The book stands alone.** No name of a Markdown document in running text, no link to a file.
+  "ANALYSIS.md, section 6.2" in a document is `@sec:a53-6-2` in the book. A file of the repository
+  may be named in code (`src/keys.cpp`) where the text is about that file. The filter stops the
+  build otherwise, and on a reference without a target.
+- **References:** `@sec:id` gives "section 12.6.2"; `[@sec:a; @sec:b]` "sections 12.6.2 and 12.13";
+  `@Sec:id` starts a sentence. Chapters are `@ch:...`, parts `@part:...`, figures `@fig:...`. No
+  number is written by hand, in a heading or in a reference.
+- **Headings:** `#` chapter, `##` section, `###` subsection, each with its label after the title.
+- **Literature:** entries in `84-references.md` with `[]{#ref-name}`; cited as `[Name](#ref-name)`.
+- **Diagrams:** a `mermaid` block is a figure (`{.mermaid #fig:name caption="..."}` for a number and
+  a caption). A code block without a language is a text diagram and is never wrapped; one with a
+  language (`sh`, `bat`, `text`) is wrapped. The build says when a diagram is too small to read at
+  the size of the page: split it or lay it out another way, keeping every node and edge.
+- **Formulas** as in the documents; a display formula wider than the page is broken with `aligned`.
+- **Tables** are pipe tables; a row cannot be broken over two pages, so a table whose cells hold
+  paragraphs is written as a list.
+- **A picture names no section by its number**: it names the subject, and the text next to it gives
+  the `@sec:` reference.
+- **Wording:** as in the documents. What is known now; no "weak" or "weakness" about the scheme or
+  its cores, the figure or the comparison instead; British spelling.
+
+## Before you finish
+
+- `doc/book/build.sh check` reports that the book is in step.
+- `doc/book/build.sh pdf` ends with "wrote doc/SillyDES.pdf" and reports no diagram too small.
+- Look at the pages you changed (`pdftoppm -r 70 -f N -l N -png doc/SillyDES.pdf /tmp/page`): a
+  table that lost a column to the margin, a formula that runs out of the line and a diagram that
+  cannot be read are visible only there.
+- The first page has the version of `src/version.h`.

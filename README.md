@@ -20,7 +20,7 @@ Released under the MIT License (see [LICENSE](LICENSE)).
 9. [Error levels](#9-error-levels)
 10. [Disclaimer](#10-disclaimer)
 
-What changed in each release is in [CHANGELOG.md](CHANGELOG.md). See also [VISUALIZATION.md](VISUALIZATION.md) for diagrams of one block going through the cipher of format 5.3.0 and [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) for those of format 5.2.0, [STRUCTURE.md](STRUCTURE.md) for the code layout, [TESTING.md](TESTING.md) for the tests and the CI, and [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md). See also [VISUALIZATION.md](VISUALIZATION.md) for diagrams of one block going through the cipher of format 5.3.0 and [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) for those of format 5.2.0, [STRUCTURE.md](STRUCTURE.md) for the code layout, [TESTING.md](TESTING.md) for the tests and the CI, and [SECURITY.md](SECURITY.md) for the threat model and how to report a problem. All of it is also one book, [doc/SillyDES.pdf](doc/SillyDES.pdf), which stands alone and reads from start to end; [doc/README.md](doc/README.md) says how it is built.
 
 The security reasoning is in three documents: [ANALYSIS.md](ANALYSIS.md) for format 5.3.0 (AES-128 layers), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) for format 5.2.0 (DES layers), with the same section numbers in both, and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both formats. The analysis of both formats was last done by Claude Fable 5.2 (Anthropic), working from the source code and from measurements that can be repeated (section 14 of ANALYSIS.md and of ANALYSIS-5.2.0.md); it is not an independent human review.
 

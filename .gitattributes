@@ -5,3 +5,4 @@
 *.sdes -text
 *.bin binary
 test/format-*/** -text
+*.pdf binary

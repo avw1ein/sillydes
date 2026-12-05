@@ -1,0 +1,145 @@
+% Layout of the SillyDES book. The text is in the chapter files next to this file; build.sh turns them
+% into body.tex with pandoc and filter.lua, and writes version.tex. Run with LuaLaTeX (build.sh pdf).
+\documentclass[a4paper,11pt,twoside=false,open=any,numbers=noenddot,headings=small,parskip=half-,toc=flat]{scrbook}
+
+\input{version.tex}
+
+\usepackage[a4paper,textwidth=150mm,top=27mm,bottom=31mm,headsep=8mm,footskip=12mm]{geometry}
+\usepackage[british]{babel}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+% Signs that Latin Modern Roman lacks (arrows, the circled plus, box drawing in running text) come
+% from Latin Modern Math and the DejaVu fonts.
+\directlua{luaotfload.add_fallback("bookfallback", {"Latin Modern Math:mode=node;", "DejaVu Serif:mode=node;", "DejaVu Sans:mode=node;", "DejaVu Sans Mono:mode=node;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=bookfallback}]
+\setsansfont{Latin Modern Sans}[RawFeature={fallback=bookfallback}]
+\setmonofont{DejaVu Sans Mono}[Scale=0.80]
+\setmathfont{Latin Modern Math}
+\usepackage{microtype}
+\linespread{1.04}
+
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{float}
+\usepackage{pdflscape}
+\usepackage{longtable,booktabs,array,calc}
+\usepackage{footnotehyper}
+\usepackage{fvextra}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{scrlayer-scrpage}
+\usepackage[hidelinks,unicode,pdfusetitle,bookmarksnumbered,bookmarksdepth=2]{hyperref}
+\usepackage[nameinlink,noabbrev]{cleveref}
+
+% What pandoc's output expects from its template.
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\makesavenoteenv{longtable}
+\newcounter{none}
+
+% Numbering: chapter, section, subsection. The contents list chapters and sections.
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{1}
+\crefname{part}{part}{parts}
+\crefname{chapter}{chapter}{chapters}
+\crefname{appendix}{appendix}{appendices}
+\crefname{section}{section}{sections}
+\crefname{subsection}{section}{sections}
+\crefname{subsubsection}{section}{sections}
+\Crefname{subsection}{Section}{Sections}
+\Crefname{subsubsection}{Section}{Sections}
+% A list that names a section and a subsection is one list: "sections 2 and 4.2".
+\crefalias{subsection}{section}
+\crefalias{subsubsection}{section}
+
+% Running head: the chapter on the left, the page on the right.
+\clearpairofpagestyles
+\automark[chapter]{chapter}
+\ihead{\headmark}
+\ohead{\pagemark}
+\setkomafont{pageheadfoot}{\normalfont\small\itshape}
+\setkomafont{pagenumber}{\normalfont\small}
+\renewcommand*{\chapterpagestyle}{empty}
+\KOMAoptions{headsepline=0.3pt}
+\setkomafont{disposition}{\normalfont\bfseries}
+\RedeclareSectionCommand[beforeskip=0pt,afterskip=1.6\baselineskip,font=\huge]{chapter}
+\renewcommand*{\chapterformat}{\thechapter\enskip}
+\setkomafont{partnumber}{\normalfont\Large}
+\setkomafont{part}{\normalfont\Huge\bfseries}
+
+% Tables are set a size smaller, with a little air between the rows.
+\AtBeginEnvironment{longtable}{\small}
+\renewcommand{\arraystretch}{1.18}
+\setlength{\LTpre}{\medskipamount}
+\setlength{\LTpost}{\medskipamount}
+\setlength{\tabcolsep}{4.5pt}
+\captionsetup{font=small,labelfont=bf,format=hang}
+
+% Lists.
+\setlist{topsep=0.3\baselineskip,partopsep=0pt}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.8em}
+
+% Text that does not fit is rather set loose than into the margin.
+\emergencystretch=3em
+\tolerance=1200
+\hbadness=3000
+\vbadness=10000
+\raggedbottom
+\urlstyle{same}
+\Urlmuskip=0mu plus 2mu
+
+% Code: commands and file contents (BookCode), and the text diagrams, whose size the filter sets.
+\definecolor{bookrule}{gray}{0.62}
+\DefineVerbatimEnvironment{BookCode}{Verbatim}{fontsize=\fontsize{10pt}{12pt}\selectfont,
+  breaklines=true,breakanywhere=true,breaksymbolleft={},frame=leftline,framerule=1.2pt,framesep=3mm,
+  rulecolor=\color{bookrule},xleftmargin=2mm}
+\DefineVerbatimEnvironment{BookArt}{Verbatim}{}
+
+\hypersetup{pdftitle={SillyDES \sillydesversion},pdfauthor={Andy van Wezel},
+  pdfsubject={A layered block cipher scheme: the program, the scheme, its analysis and its code}}
+
+\begin{document}
+\frontmatter
+\begin{titlepage}
+\centering
+\vspace*{38mm}
+{\fontsize{44pt}{50pt}\selectfont\bfseries SillyDES\par}
+\vspace{9mm}
+{\LARGE The program, the scheme and its analysis\par}
+\vspace{22mm}
+{\Large Andy van Wezel\par}
+\vfill
+{\large Version \sillydesversion\par}
+\vspace{2mm}
+{\large \sillydesdate\par}
+\vspace{12mm}
+\end{titlepage}
+
+\thispagestyle{empty}
+\vspace*{\fill}
+{\small
+\noindent SillyDES \sillydesversion, \sillydesdate.
+
+\noindent Copyright \textcopyright{} Andy van Wezel, 1993--1994, 2026.
+
+\noindent The program and this book are released under the MIT License, of which
+\cref{sec:licence-mit} has the text. The Unicode data that the program carries is under the Unicode
+License, in \cref{sec:licence-unicode}.
+
+\noindent The source code, the releases and the documents that this book is made from are at
+\url{https://github.com/avw1ein/sillydes}.
+
+\noindent This is a hobby project. The estimates of strength in this book are arguments about a
+construction that nobody has reviewed, and the program comes without warranty of any kind
+(\cref{sec:rd-10}).
+
+\noindent Set with Lua\LaTeX{} in Latin Modern and DejaVu Sans Mono.
+\par}
+\clearpage
+
+\tableofcontents
+
+\input{body.tex}
+
+\end{document}

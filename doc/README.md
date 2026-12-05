@@ -1,0 +1,132 @@
+# The SillyDES book
+
+[SillyDES.pdf](SillyDES.pdf) is the whole of SillyDES in one document: the program, the scheme, its
+analysis, the code and the tests. It stands alone. It names no other document, and a reader needs
+nothing but the file.
+
+The book says what the Markdown documents in the root of the repository say, in an order made for
+reading from start to end. Its text is a manuscript of its own, in [book/](book/). The Markdown
+documents remain what GitHub shows and what the code refers to; the manuscript follows them.
+
+## What is here
+
+| File | What it is |
+|---|---|
+| [SillyDES.pdf](SillyDES.pdf) | The book. Built from the manuscript and committed, so that it can be read and copied without building anything |
+| [book/NN-name.md](book/) | The manuscript: one file for each chapter, in the order of their numbers. Files that hold only a part title or `\appendix` set the structure |
+| [book/book.tex](book/book.tex) | The layout: page, fonts, title page, contents |
+| [book/filter.lua](book/filter.lua) | Turns the manuscript into LaTeX: references, diagrams, the widths of the table columns, and the checks that keep the book free of links to files |
+| [book/build.sh](book/build.sh) | Builds the book and checks it against the documents |
+| [book/figures/](book/figures/) | The Mermaid diagrams as PDF, one file for each diagram, named after a hash of its text |
+| [book/sources.tsv](book/sources.tsv) | For every section of the documents: the hash of its text when it was last carried into the book, and the label of the place in the book that holds it |
+| [book/mermaid.json](book/mermaid.json), [book/puppeteer.json](book/puppeteer.json) | The settings with which the diagrams are rendered |
+
+## Building
+
+The build has two stages. The first turns the chapters into one LaTeX file, `build/book/body.tex`,
+which holds the whole text. The second sets that file with LuaLaTeX.
+
+```sh
+cmake -S . -B build -DSILLYDES_BOOK=ON
+cmake --build build --target book          # both stages; writes doc/SillyDES.pdf
+```
+
+or without CMake: `doc/book/build.sh pdf`. The first stage alone is `doc/book/build.sh tex`, and
+`doc/book/build.sh draft doc/book/34-aes-core.md` sets one chapter or a few, to `build/book/draft.pdf`,
+which is the quick way to look at a change; references to other chapters stay open in a draft. The
+whole book takes about half a minute, and two builds of the same text give the same file, byte for
+byte.
+
+It needs pandoc (3.0 or newer), LuaLaTeX with latexmk and the KOMA-Script classes, and the fonts Latin
+Modern and DejaVu. On Debian and Ubuntu:
+
+```sh
+sudo apt install pandoc texlive-luatex texlive-latex-extra texlive-fonts-recommended \
+     texlive-plain-generic texlive-lang-english latexmk lmodern fonts-dejavu
+```
+
+The diagrams need nothing more as long as they do not change: their figures are in the repository.
+A diagram that is new or changed is rendered by `mmdc`, the command of the npm package
+`@mermaid-js/mermaid-cli`, which brings a headless Chrome. The build looks for it on the `PATH`, in
+`MMDC`, and in `build/book/tools`, where it can be installed without touching the system:
+
+```sh
+npm install --prefix build/book/tools @mermaid-js/mermaid-cli
+```
+
+The build stops when the manuscript has a link to a file, names a Markdown document in its text,
+refers to a label that does not exist, or uses a label twice. It reports a diagram that is too large
+to be read at the size of the page.
+
+The date on the title page is the date of the last commit, or of today while the tree has changes
+that are not committed, and the version is `PACKAGE_VERSION` in `src/version.h`. With `BOOK_DEBUG=1`
+in the environment the first stage prints how it measured the columns of every table.
+
+## Keeping the book in step with the documents
+
+Every section of a document has an id: the key of the document and the number of the section, `a53-6-2`
+for section 6.2 of ANALYSIS.md, or its words where it has no number, `rd-history`; the text before
+the first section of a document is `-lead`. The place in the book that holds the text of a section
+carries the label `sec:` and that id, so the labels say where every section went. `build.sh sections`
+lists all ids, and the third column of `sources.tsv` has the label for each: a section without a
+label of its own (a subsection of a release in the changelog, the lead of a document) is held by the
+section or the chapter named there.
+
+| Key | Document | Key | Document |
+|---|---|---|---|
+| `rd` | README.md | `a53` | ANALYSIS.md |
+| `se` | SECURITY.md | `a52` | ANALYSIS-5.2.0.md |
+| `st` | STRUCTURE.md | `v53` | VISUALIZATION.md |
+| `te` | TESTING.md | `v52` | VISUALIZATION-5.2.0.md |
+| `ac` | ANALYSIS-COMMON.md | `cl` | CHANGELOG.md |
+
+After a change to the documents:
+
+1. `cmake --build build --target book_check` (or `doc/book/build.sh check`) lists the sections that
+   changed since they were carried into the book, with the place of each in the book and the `git diff`
+   that shows the change. It also lists a section that is new and a label that went missing.
+2. Make the same change in the chapter. A changed figure is replaced where the book names it; a new
+   section gets a place and its label.
+3. `doc/book/build.sh sync` records the documents as carried over, and
+   `cmake --build build --target book` builds the PDF. Commit the chapters, `sources.tsv`, the figures
+   and the PDF together.
+
+A section that the book leaves out on purpose (a table of contents, a list of the other documents)
+has `omit` in the third column of `sources.tsv`. That column may be set by hand, and `sync` keeps
+it; a change to a section that is left out is still listed, so that it can be judged.
+
+The PDF is built again for every release (the release procedure names the step), and whenever the
+documents change in between.
+
+## How the manuscript is written
+
+The chapters are pandoc Markdown. Formulas are written as in the documents, `$...$` and `$$...$$`.
+
+- **The book stands alone.** Its text names no Markdown document and has no link to a file. Where a
+  document says "ANALYSIS.md, section 6.2", the book refers to its own section. A file of the
+  repository is named in code, `src/keys.cpp`, where the text is about that file.
+- **References** are written with the label: `@sec:a53-6-2` gives "section 12.6.2", and
+  `[@sec:a53-6-2; @sec:a53-13]` gives "sections 12.6.2 and 12.13". With a capital, `@Sec:a53-6-2`, the
+  word starts a sentence. Chapters have labels that start with `ch:`, parts with `part:`, figures
+  with `fig:`. The numbers come from LaTeX, so no heading and no reference carries a number in the
+  manuscript.
+- **Headings.** `#` is a chapter, `##` a section, `###` a subsection. The label follows the title:
+  `## Quantum key search {#sec:a53-5-4}`. A place that holds the text of a second section of a
+  document takes its label as `[]{#sec:id}` at the start of the paragraph.
+- **The literature** is in the last appendix. An entry has an anchor, `[]{#ref-matsui-1994}`, and the
+  text cites it with a link to that anchor, `[Matsui](#ref-matsui-1994)`.
+- **Diagrams.** A block with the language `mermaid` is a diagram. With
+  `{.mermaid #fig:name caption="..."}` it gets a number and a caption. A diagram is set at about two
+  thirds of its size, smaller when the page asks for it, and turned onto a page of its own when that
+  shows it larger. A code block without a language is a text diagram: it is set as large as the page
+  allows and is never wrapped, so its lines stay as they are. A code block with a language (`sh`,
+  `bat`, `text`) holds commands or the contents of a file and is wrapped when a line is too long.
+- **Tables** are pipe tables. The filter gives the columns their widths from the text in them. A row
+  cannot be broken over two pages, so a table whose cells hold paragraphs is written as a list.
+- **A picture names no section by its number.** The numbers of the book come from LaTeX, and a
+  picture cannot hold a reference: it names the subject, and the text next to it gives the
+  reference.
+- **A formula on a line of its own** that is wider than the page is written with `aligned` and broken
+  where it reads well.
+- **The text says what is known now**, as in every document of the project (STRUCTURE.md,
+  section 10): no account of what an earlier text said.

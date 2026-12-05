@@ -160,7 +160,17 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
    `build/ci/sillydes` with no arguments must print the new version. Check the SBOM's
    `metadata.component.version` in `build/ci/sillydes.cdx.json`. The build directory is git-ignored;
    never commit anything from it.
-8. Commit only the intended files with a message such as `Release X.Y.Z` (add the co-author trailer
+8. Bring the book in step (the skill update-book has the steps). The new section of `CHANGELOG.md`
+   goes into `doc/book/81-release-history.md` as the first release, with the label `sec:cl-X-Y-Z`;
+   `doc/book/build.sh check` lists it and everything else that the documents changed since the book
+   was last brought in step, and must report nothing when you are done. Then `doc/book/build.sh sync`
+   and `doc/book/build.sh pdf`. The title page takes the version from `PACKAGE_VERSION` and, while the
+   tree has changes that are not committed, the date of today: look at the first page of
+   `doc/SillyDES.pdf`. `rm -rf build` in step 7 removed a Mermaid command line that was installed
+   under `build/book/tools`; it is needed only when a diagram changed (`doc/README.md`). Without
+   pandoc and LuaLaTeX on the machine, bring the chapters in step, run `sync`, and tell the user that
+   the PDF still has to be built.
+9. Commit only the intended files with a message such as `Release X.Y.Z` (add the co-author trailer
    if the rules you work under require it). The commit must contain no unrelated changes.
 
 ## 4. Push the commit and wait for CI
