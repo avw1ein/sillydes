@@ -31,7 +31,11 @@ needs one will say so.
 ## Verifying a download {#sec:se-verifying-a-download}
 
 Every release carries `SHA256SUMS`, a CycloneDX SBOM for each binary, and two attestations for each
-binary made by the release workflow: its build provenance and its SBOM. The first command below
+binary made by the release workflow: its build provenance and its SBOM. This book,
+`sillydes-X.Y.Z-book.pdf`, is in `SHA256SUMS` and has a build provenance attestation as well, from
+the first release after 5.3.2 on; the book of 5.3.2 was attached after that release was published and
+is the file `doc/SillyDES.pdf` of its tag (`git rev-parse v5.3.2:doc/SillyDES.pdf` and
+`git hash-object sillydes-5.3.2-book.pdf` give the same hash). The first command below
 checks the downloaded files against the sums; the second and the third check the two attestations,
 shown for the Linux x86-64 binary.
 

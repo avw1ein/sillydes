@@ -20,14 +20,25 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
-This section holds what has been added after the last release and is in no release yet. Nothing has
-been added after release 5.3.2.
+This section holds what has been added after the last release and is in no release yet.
+
+### Changed {-}
+
+- The release workflow attaches this book to every release as `sillydes-X.Y.Z-book.pdf`: the file
+  `doc/SillyDES.pdf` of the tagged commit, with its SHA-256 in `SHA256SUMS` and an attestation of its
+  build provenance. It stops when the PDF title or the title page of the book does not name the
+  version of the tag. @Sec:se-verifying-a-download says how to check the file.
 
 ## Version 5.3.2 (2026-12-05) {#sec:cl-5-3-2}
 
 **File format: unchanged (5.2.0 and 5.3.0).** Files written by 5.3.1 and by 5.3.2 open in each other,
 with a key file or a phrase. The program is that of 5.3.1 with its own version number; this release
 has the book and documentation.
+
+The book is attached to this release as `sillydes-5.3.2-book.pdf`. It is the file `doc/SillyDES.pdf`
+of the tag, which `git hash-object sillydes-5.3.2-book.pdf` and `git rev-parse v5.3.2:doc/SillyDES.pdf`
+show (the same hash); it was attached after the release was published, so it is in neither
+`SHA256SUMS` nor an attestation.
 
 ### Documentation {-}
 

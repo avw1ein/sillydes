@@ -9,8 +9,9 @@ A release is a **version tag** `vX.Y.Z` on `main`. Pushing the tag runs
 [release.yml](../../workflows/release.yml), which builds and tests on five targets, generates a
 CycloneDX SBOM for each binary, attests the build provenance and the SBOM of each, and creates the
 GitHub Release with the five binaries (`sillydes-X.Y.Z-linux-x86_64`, `-linux-arm64`,
-`-macos-universal`, `-windows-x86_64.exe`, `-windows-arm64.exe`), their `.cdx.json` files and
-`SHA256SUMS`. Everything before the tag is yours to do and verify; the tag is the point of no return.
+`-macos-universal`, `-windows-x86_64.exe`, `-windows-arm64.exe`), their `.cdx.json` files, the book
+(`sillydes-X.Y.Z-book.pdf`, the `doc/SillyDES.pdf` of the tagged commit) and `SHA256SUMS`.
+Everything before the tag is yours to do and verify; the tag is the point of no return.
 
 The same procedure is summarised for humans in `STRUCTURE.md`, section 10 ("Making a release").
 If you change this procedure, change both.
@@ -228,17 +229,19 @@ The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git pus
 watch the release run of the tag. When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md for vX.Y.Z and report their output: the release URL, the names of
 the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, the
-two hashes of doc/SillyDES.pdf, and the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
+three hashes of the book, and the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
 tail of its log, and do nothing else: delete no tag and no release.
 ```
 
 The tag must point at the commit that passed CI. The workflow then: checks the tag against
-`PACKAGE_VERSION` and the changelog (`prepare`); builds and tests on each target (`build`: the `ci`
+`PACKAGE_VERSION`, the changelog and the book (`prepare`: the PDF title and the title page of
+`doc/SillyDES.pdf` must name the version, read with `pdfinfo` and `pdftotext`); builds and tests on each target (`build`: the `ci`
 preset with `-DSILLYDES_STATIC=ON` on Ubuntu 22.04 and its arm64 twin, the `universal` preset on macOS, the plain build on Windows
 x64 and arm64), checks that the banner names the version, generates the SBOM with `tools/gen_sbom.sh`
 and names the files after the release; attests the build provenance and the SBOM of each binary
-(`attest`, one job per file, `actions/attest` without and with `sbom-path`); and, when all of that
-succeeded, writes `SHA256SUMS` and runs `gh release create --verify-tag --notes-file` with the
+(`attest`, one job per file, `actions/attest` without and with `sbom-path`) and the build provenance
+of the book (`attest-book`); and, when all of that succeeded, writes `SHA256SUMS` over the binaries,
+the SBOMs and the book and runs `gh release create --verify-tag --notes-file` with the
 changelog section and a note that Windows and macOS binaries are not signed (`publish`). The Linux
 binaries are static PIEs (`file` must say `static`; `ldd` says `statically linked`; the workflow checks it), so
 they need no library of the system, and they carry the glibc of the image that built them (Ubuntu 22.04, kept
@@ -249,19 +252,23 @@ for its conservative toolchain; the kernel needs only the syscalls the program u
 The runner monitor runs these as part of its brief of section 5; you read the output in its report.
 
 ```sh
-gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 11 assets: 5 binaries, 5 SBOMs, SHA256SUMS
+gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 12 assets: 5 binaries, 5 SBOMs, the book, SHA256SUMS
 d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum -c SHA256SUMS)
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes                                              # build provenance
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes --predicate-type https://cyclonedx.org/bom   # SBOM
 chmod +x "$d/sillydes-X.Y.Z-linux-x86_64" && "$d/sillydes-X.Y.Z-linux-x86_64" | head -1   # banner shows X.Y.Z
+gh attestation verify "$d/sillydes-X.Y.Z-book.pdf" --repo avw1ein/sillydes                                                  # the book: build provenance
+pdfinfo "$d/sillydes-X.Y.Z-book.pdf" | grep '^Title'                                      # SillyDES X.Y.Z
 ```
 
-The book at the tag is the one that was built for the release: the blob of `doc/SillyDES.pdf` on
-GitHub is the blob of the release commit.
+The book at the tag and the book attached to the release are the one that was built for the
+release: the blob of `doc/SillyDES.pdf` on GitHub, the attached file and the blob of the release
+commit have one hash.
 
 ```sh
 gh api "repos/avw1ein/sillydes/contents/doc/SillyDES.pdf?ref=vX.Y.Z" --jq '"\(.sha) \(.size)"'
-git rev-parse vX.Y.Z:doc/SillyDES.pdf                                    # the same hash
+git hash-object "$d/sillydes-X.Y.Z-book.pdf"
+git rev-parse vX.Y.Z:doc/SillyDES.pdf                                    # the same hash, three times
 ```
 
 Do the two attestation commands for each of the five binaries, or at least for one per system.

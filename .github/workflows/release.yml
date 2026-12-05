@@ -3,8 +3,9 @@
 #
 # Publishes a release when a version tag such as v5.3.0 is pushed. It builds and tests the program on
 # every system it is released for, makes a CycloneDX SBOM for each binary, attests the build
-# provenance of each binary and its SBOM, and attaches the binaries, the SBOMs and SHA256SUMS to a
-# GitHub Release. The text of the release is the section of CHANGELOG.md for the version.
+# provenance of each binary and its SBOM, and attaches the binaries, the SBOMs, the book and
+# SHA256SUMS to a GitHub Release. The text of the release is the section of CHANGELOG.md for the
+# version.
 #
 #   sillydes-X.Y.Z-linux-x86_64       Linux, x86-64, a static PIE: it needs no library of the system
 #   sillydes-X.Y.Z-linux-arm64        Linux, arm64, the same
@@ -12,13 +13,17 @@
 #                                     with the hardened runtime, not notarized
 #   sillydes-X.Y.Z-windows-x86_64.exe Windows 10 or later (MSVC, the C++ runtime is linked in); not signed
 #   sillydes-X.Y.Z-windows-arm64.exe  the same for arm64
+#   sillydes-X.Y.Z-book.pdf           the book: doc/SillyDES.pdf of the tagged commit, whose title page
+#                                     must name the release (doc/README.md)
 #
 # The attestations, and how to verify them:
 #
-#   build provenance   gh attestation verify <binary> --repo avw1ein/sillydes
+#   build provenance   gh attestation verify <file> --repo avw1ein/sillydes           (binaries and book)
 #   SBOM               gh attestation verify <binary> --repo avw1ein/sillydes --predicate-type https://cyclonedx.org/bom
 #
-# Releases up to 5.2.0 are Linux x86-64 only, and have the SBOM attestation only.
+# Releases up to 5.2.0 are Linux x86-64 only, and have the SBOM attestation only. The book is attached
+# from 5.3.2 on; that of 5.3.2 was attached after the release and is in neither SHA256SUMS nor an
+# attestation.
 #
 # Started by hand (Run workflow) it is a dry run: it builds, tests and makes the SBOMs, keeps them as
 # artifacts, and publishes and attests nothing.
@@ -86,12 +91,39 @@ jobs:
             echo "download against \`SHA256SUMS\` and with \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`,"
             echo "or build from source."
             echo ""
+            echo "\`sillydes-$version-book.pdf\` is the book: the program, the scheme, its analysis, the code and the tests"
+            echo "in one document."
+            echo ""
             echo "Full changelog: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md"
           } >> notes/notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: changelog-notes
           path: notes
+
+      # The book is built and committed with the release (the make-release skill); here it is only
+      # checked: its title page and its PDF title must name the version of the tag.
+      - name: The book must be of this version
+        env:
+          version: ${{ steps.version.outputs.version }}
+        run: |
+          sudo apt-get install -y --no-install-recommends poppler-utils > /dev/null
+          mkdir book
+          title=$(pdfinfo doc/SillyDES.pdf | sed -n 's/^Title: *//p')
+          page=$(pdftotext -l 1 doc/SillyDES.pdf - | grep -c "^Version $version\$" || true)
+          echo "title: $title; title page names $version: $page"
+          if [ "$title" != "SillyDES $version" ] || [ "$page" != 1 ]; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "doc/SillyDES.pdf is not the book of $version: build it with doc/book/build.sh pdf" >&2
+              exit 1
+            fi
+            echo "(dry run: doc/SillyDES.pdf is not the book of $version yet)"
+          fi
+          cp doc/SillyDES.pdf "book/sillydes-$version-book.pdf"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-book
+          path: book
 
   build:
     needs: prepare
@@ -211,8 +243,29 @@ jobs:
           subject-path: dist/${{ env.FILE }}
           sbom-path: dist/${{ env.FILE }}.cdx.json
 
+  # The book has no SBOM: its build provenance only.
+  attest-book:
+    needs: prepare
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-book
+          path: book
+      - name: Attest the build provenance of the book
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        env:
+          NODE_OPTIONS: '--max-http-header-size=32768'
+        with:
+          subject-path: book/sillydes-${{ needs.prepare.outputs.version }}-book.pdf
+
   publish:
-    needs: [prepare, build, attest]
+    needs: [prepare, build, attest, attest-book]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -243,6 +296,10 @@ jobs:
         with:
           name: release-windows-arm64
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-book
+          path: dist
 
       - name: Verify attestations
         env:
@@ -251,6 +308,7 @@ jobs:
           for file in dist/sillydes-*; do
             case "$file" in
               *.cdx.json) continue ;;
+              *-book.pdf) gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"; continue ;;
             esac
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --predicate-type https://cyclonedx.org/bom
@@ -261,7 +319,8 @@ jobs:
           cd dist
           ls -l
           [ "$(ls sillydes-*.cdx.json | wc -l)" = 5 ] || { echo "expected 5 SBOMs" >&2; exit 1; }
-          [ "$(ls sillydes-* | grep -vc '\.cdx\.json$')" = 5 ] || { echo "expected 5 binaries" >&2; exit 1; }
+          [ "$(ls sillydes-* | grep -v '\.cdx\.json$' | grep -vc '\-book\.pdf$')" = 5 ] || { echo "expected 5 binaries" >&2; exit 1; }
+          [ "$(ls sillydes-*-book.pdf | wc -l)" = 1 ] || { echo "expected the book" >&2; exit 1; }
           sha256sum sillydes-* > SHA256SUMS
           cat SHA256SUMS
 

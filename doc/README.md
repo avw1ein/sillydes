@@ -99,6 +99,11 @@ it; a change to a section that is left out is still listed, so that it can be ju
 The PDF is built again for every release (the release procedure names the step), and whenever the
 documents change in between.
 
+The release workflow attaches `doc/SillyDES.pdf` of the tagged commit to the GitHub Release as
+`sillydes-X.Y.Z-book.pdf`, with its SHA-256 in `SHA256SUMS` and an attestation of its build
+provenance. It stops when the PDF title and the title page do not name the version of the tag: a
+release does not go out with the book of the release before it.
+
 ## How the manuscript is written
 
 The chapters are pandoc Markdown. Formulas are written as in the documents, `$...$` and `$$...$$`.
