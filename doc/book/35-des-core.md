@@ -687,7 +687,7 @@ The row on one key guess comes from `tools/guess_cost.cpp` (`-DSILLYDES_GUESS_CO
 | The same build and test suite on Linux (x86-64, arm64; gcc, clang), macOS (arm64, Intel, one slice and universal), Windows (MSVC x64 and arm64, MinGW-w64), and with AddressSanitizer and UndefinedBehaviorSanitizer on Linux and macOS | pass on every push (GitHub runners) |
 | Files made by each of seven builds (key file, ASCII phrase, non-ASCII phrase, binary and armored; on Windows also through PowerShell 5.1, PowerShell 7 and cmd.exe), opened by each of the seven | all 49 combinations open |
 | Big endian: the unit tests and the files of an s390x build under QEMU, opened on x86-64 and the other way round | pass |
-| A phrase typed into a terminal (pseudo-terminal, ConPTY): no echo, same keys as the piped phrase, retries, end of input | pass on Linux, macOS and Windows |
+| A phrase typed into a terminal (pseudo-terminal, ConPTY): no echo, same keys as the piped phrase, retries after a phrase that is too short, too long or repeated wrongly, end of input | pass on Linux, macOS and Windows |
 | Hardening read back from the binary and the process (ELF, PE and Mach-O flags, the signature of the macOS build; the Windows access list and policies) | pass |
 | The time of the phrase derivation (2 GiB, t = 1, p = 4), one encryption of 70 KB | 2.1 s Linux arm64, 2.4 s Linux x86-64 and macOS arm64, 3.0 s MinGW, 3.2 s MSVC, 4.8 s Windows arm64, 6.2 s macOS Intel (runner virtual machines) |
 | Salt bytes of two encryptions of one file | differ |
