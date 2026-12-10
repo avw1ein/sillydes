@@ -12,8 +12,9 @@
 // goes through a sort whose comparisons are the same for every input. What may be known is the
 // length of the line, the length of the canonical form and whether the phrase was refused.
 //
-// Rules for a change (STRUCTURE.md section 10): no `if`, `?:`, `&&`, `||`, `/`, `%` or array index on
-// a value that comes from the phrase; test/ct_valgrind.cpp runs this code with a secret phrase.
+// Rules for a change (STRUCTURE.md section 10): no `if`, `?:`, `&&`, `||` or array index on
+// a value that comes from the phrase, and no `/` or `%` at all; test/ct_valgrind.cpp runs this code
+// with a secret phrase, and tools/ct_branches.sh fails on a division instruction in it.
 
 namespace {
 
@@ -125,13 +126,15 @@ inline uint32_t before(uint32_t a, uint32_t b) { return mask(lt(a, b)); }
 inline uint64_t before(uint64_t a, uint64_t b) { return (uint64_t)0 - (uint64_t)value_barrier((uint32_t)(((~a & b) | (~(a ^ b) & (a - b))) >> 63)); }
 
 // Merge exchange (Knuth, The Art of Computer Programming, volume 3, algorithm 5.2.2M). Which pairs
-// are compared depends on n alone, and a pair changes places through a mask.
+// are compared depends on n alone, and a pair changes places through a mask. The steps are halved
+// with a shift: they depend on n alone, but clang for arm64 makes a division instruction of `/ 2`
+// without optimisation, and tools/ct_branches.sh allows none in this file's code for a phrase.
 template <class T> void merge_exchange(T *v, size_t n)
 {
   if (n < 2) return;
   size_t top = 1;
   while (top < n - top) top *= 2;
-  for (size_t p = top; p > 0; p /= 2) {
+  for (size_t p = top; p > 0; p >>= 1) {
     size_t q = top, r = 0, d = p;
     for (;;) {
       for (size_t i = 0; i + d < n; i++) {
@@ -143,7 +146,7 @@ template <class T> void merge_exchange(T *v, size_t n)
       }
       if (q == p) break;
       d = q - p;
-      q /= 2;
+      q >>= 1;
       r = p;
     }
   }

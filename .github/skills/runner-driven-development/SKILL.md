@@ -198,7 +198,9 @@ gh run download <id> --dir <directory outside the working tree>               # 
 - **`src/text.cpp` (the canonical form of a phrase, the UTF-8 of a console line):** constant-time code,
   with the rules of STRUCTURE.md section 10. What a compiler makes of a mask differs with the compiler and
   the optimisation level, so run `ctest -L constant-time` with `g++` and `clang++` at
-  `-DSILLYDES_OPT_LEVEL=0`, `2` and `3` before the hand-off, and `check_unicode`, which compares every
+  `-DSILLYDES_OPT_LEVEL=0`, `2` and `3` before the hand-off, the branch report of arm64 builds of both
+  compilers at the same levels (cross-compiled; `OBJDUMP=aarch64-linux-gnu-objdump tools/ct_branches.sh`,
+  TESTING.md section 5), and `check_unicode`, which compares every
   result with the plain normaliser in `test/text_reference.cpp`. That file is the oracle: it is not
   edited to make a test pass. The `constant-time` and `unicode` workflows start on a change to
   `src/text.*`; arm64, macOS and MSVC are seen on a runner only (TESTING.md section 5).

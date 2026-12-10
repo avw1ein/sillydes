@@ -279,6 +279,13 @@ results in ANALYSIS-COMMON.md section 8. Things to know:
   secret length. The comparison is a mask that is gathered while the table is read. Run
   `ctest -L constant-time` with both compilers at `-DSILLYDES_OPT_LEVEL=0`, `2` and `3` before a change
   to that file goes to a runner.
+- **A division by two is a division instruction for one compiler.** clang for arm64 without
+  optimisation made `udiv` of the two places where the sort halved a step; gcc, and clang for x86-64,
+  shift. The steps depend on the number of elements alone, but the branch report allows no division
+  in the code for a phrase, so the sort halves with a shift. The report of an arm64 build can be had
+  on an x86-64 machine: build with `-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64` and
+  `aarch64-linux-gnu-g++`, or `clang++` with `-DCMAKE_CXX_FLAGS=--target=aarch64-linux-gnu`, at the three
+  levels, and run `OBJDUMP=aarch64-linux-gnu-objdump tools/ct_branches.sh <binary>`.
 - **The canonical form in `ct_timing`.** Three lines of 24 bytes through `phrase_scan`: ASCII, eight
   characters of other scripts, and eight times U+FDFA, which becomes 144 code points. A call takes
   about half a millisecond, so the samples are fewer than for the other tests.
