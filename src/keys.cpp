@@ -137,6 +137,7 @@ const char *fault_text(PhraseFault f)
     case PHRASE_NOT_UTF8: return "Phrase is not valid UTF-8 text.\n";
     case PHRASE_CONTROL:  return "Phrase holds a control character (a tab or an arrow key, for example).\n";
     case PHRASE_SHORT:    return "Phrase too short.\n";
+    case PHRASE_LONG:     return "Phrase too long.\n";
     default:              return nullptr;
   }
 }
@@ -148,7 +149,7 @@ SecretBuf getphrase(bool confirm)
   SecretBuf s, again;
   bool tty = stdin_is_terminal();
   for (;;) {
-    if (!read_secret_line("Enter key phrase (minimum 20 characters): ", s)) { errarg = "phrase"; errorexit(10); }
+    if (!read_secret_line("Enter key phrase (20 to 1000 characters): ", s)) { errarg = "phrase"; errorexit(10); }
     if (const char *fault = fault_text(canonical_phrase(s))) {
       write_message(MSG_ERR, fault);
       if (!tty) { errarg = "phrase"; errorexit(10); }
@@ -156,7 +157,11 @@ SecretBuf getphrase(bool confirm)
     }
     if (confirm && tty) {
       if (!read_secret_line("Repeat key phrase: ", again)) { errarg = "phrase"; errorexit(10); }
-      if (canonical_phrase(again) != PHRASE_OK || again != s) { write_message(MSG_ERR, "Phrases differ.\n"); continue; }
+      // The length of a canonical form is public; where two of one length differ is not.
+      if (canonical_phrase(again) != PHRASE_OK || again.size() != s.size() || !ct_equal(again.data(), s.data(), s.size())) {
+        write_message(MSG_ERR, "Phrases differ.\n");
+        continue;
+      }
     }
     break;
   }

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <new>
+#include <algorithm>
 
 #include "aes.h"
 #include "aes_sbox_ct.h"
@@ -26,6 +27,7 @@
 #include "sha512.h"
 #include "test_os.h"
 #include "text.h"
+#include "text_reference.h"
 #include "unicode_tables.h"
 
 static std::string hex(const uint8_t *p, size_t n)
@@ -347,6 +349,58 @@ static PhraseFault canon(const std::string &in, std::string &out)
   PhraseFault f = canonical_phrase(s);
   out.assign(s.begin(), s.end());
   return f;
+}
+
+// A generator for test inputs: the same numbers on every system.
+static uint64_t test_random(uint64_t &state)
+{
+  state ^= state >> 12;
+  state ^= state << 25;
+  state ^= state >> 27;
+  return state * 0x2545F4914F6CDD1Dull;
+}
+
+// A code point that the normalisation has something to do with, or any other.
+static uint32_t test_code_point(uint64_t &state)
+{
+  const uint64_t r = test_random(state);
+  const uint32_t pick = (uint32_t)(r >> 32);
+  switch (r % 12) {
+    case 0: return UNI_DECOMP[pick % (sizeof UNI_DECOMP / sizeof UNI_DECOMP[0])].cp;
+    case 1: { const UniClass &c = UNI_CCC[pick % (sizeof UNI_CCC / sizeof UNI_CCC[0])]; return c.first + (pick >> 12) % (c.last - c.first + 1); }
+    case 2: return UNI_COMPOSE[pick % (sizeof UNI_COMPOSE / sizeof UNI_COMPOSE[0])].first;
+    case 3: return UNI_COMPOSE[pick % (sizeof UNI_COMPOSE / sizeof UNI_COMPOSE[0])].second;
+    case 4: return UNI_COMPOSE[pick % (sizeof UNI_COMPOSE / sizeof UNI_COMPOSE[0])].composed;
+    case 5: return 0xAC00 + pick % 11172;
+    case 6: return 0x1100 + pick % 0x100;
+    case 7: { const UniRange &g = UNI_IGNORABLE[pick % (sizeof UNI_IGNORABLE / sizeof UNI_IGNORABLE[0])]; return g.first + (pick >> 12) % (g.last - g.first + 1); }
+    case 8: return 0x20;
+    case 9: return 0x21 + pick % 0x5E;
+    case 10: { const uint32_t c = pick % 0x110000; return c >= 0xD800 && c < 0xE000 ? 0x41 : c; }
+    default: return 0x300 + pick % 0x70;
+  }
+}
+
+static std::string utf8_of(uint32_t c) { return utf8({ c }); }
+
+// The program's normaliser and the plain one of the tests on the same code points, both ways.
+static bool same_normal_form(const std::vector<uint32_t> &in)
+{
+  for (int drop = 0; drop < 2; drop++) {
+    CodePoints got(in.begin(), in.end()), want(in.begin(), in.end());
+    normalize(got, drop != 0);
+    reference::normalize(want, drop != 0);
+    if (got != want) return false;
+  }
+  return true;
+}
+
+// The same for the canonical form of a phrase: the fault, and the bytes of a phrase that can be used.
+static bool same_canonical_form(const std::string &in)
+{
+  SecretBuf got(in.begin(), in.end()), want(in.begin(), in.end());
+  const PhraseFault f = canonical_phrase(got), w = reference::canonical_phrase(want);
+  return f == w && (f != PHRASE_OK || got == want);
 }
 
 static void hash32(Sha512 &h, uint32_t v)
@@ -1415,9 +1469,11 @@ int main()
       { "joiner kept by NFKC", { 0x65, 0x200D, 0x301 }, { 0x65, 0x200D, 0x301 } }
     };
     for (const auto &c : cases) {
-      CodePoints cp(c.in), want(c.want);
+      CodePoints cp(c.in), want(c.want), oracle(c.in);
       normalize(cp, false);
       if (cp != want) { printf("FAIL: normalisation: %s\n", c.name); fails++; }
+      reference::normalize(oracle, false);  // what the normaliser is compared with below knows these answers too
+      if (oracle != want) { printf("FAIL: normalisation by the reference: %s\n", c.name); fails++; }
       normalize(cp, false);
       if (cp != want) { printf("FAIL: normalisation not stable: %s\n", c.name); fails++; }
     }
@@ -1432,9 +1488,11 @@ int main()
       { "only invisible characters", { 0x200B, 0xFEFF }, {} }
     };
     for (const auto &c : folded) {
-      CodePoints cp(c.in), want(c.want);
+      CodePoints cp(c.in), want(c.want), oracle(c.in);
       normalize(cp, true);
       if (cp != want) { printf("FAIL: folding: %s\n", c.name); fails++; }
+      reference::normalize(oracle, true);
+      if (oracle != want) { printf("FAIL: folding by the reference: %s\n", c.name); fails++; }
     }
   }
 
@@ -1506,6 +1564,211 @@ int main()
     if (a == b) { puts("FAIL: phrase folding ignores case"); fails++; }
     canon(replace_all(base, "c", utf8({ 0x441 })), b);  // Cyrillic es
     if (a == b) { puts("FAIL: phrase folding confuses Latin and Cyrillic"); fails++; }
+  }
+
+  // The canonical form is computed in constant time by src/text.cpp and in the plain way by
+  // test/text_reference.cpp. Both must give the same for every phrase, or a phrase gives other keys:
+  // every code point that a table names, strings of such code points, and lines with wrong bytes.
+  {
+    long differ = 0, done = 0;
+    for (const UniDecomp &d : UNI_DECOMP) { differ += !same_normal_form({ d.cp }); done++; }
+    for (const UniPair &c : UNI_COMPOSE) {
+      differ += !same_normal_form({ c.first, c.second }) + !same_normal_form({ c.composed }) + !same_normal_form({ c.second, c.first });
+      done += 3;
+    }
+    for (const UniClass &c : UNI_CCC) { differ += !same_normal_form({ 0x61, c.last, 0x301, c.first }); done++; }
+    for (const UniRange &g : UNI_IGNORABLE) { differ += !same_normal_form({ 0x65, g.first, 0x301, g.last }); done++; }
+    uint64_t state = 0x5EED5EED5EED5EEDull;
+    for (int i = 0; i < 600; i++) {
+      std::vector<uint32_t> v(test_random(state) % 20);
+      for (uint32_t &c : v) c = test_code_point(state);
+      differ += !same_normal_form(v);
+      done++;
+    }
+    for (int i = 0; i < 800; i++) {
+      std::string line;
+      const bool plain = test_random(state) % 4 == 0;
+      for (uint64_t k = test_random(state) % 36; k > 0; k--) line += utf8_of(plain ? 0x20 + (uint32_t)(test_random(state) % 0x5F) : test_code_point(state));
+      for (uint64_t k = test_random(state) % 4; k > 0; k--) line += ' ';
+      switch (test_random(state) % 10) {
+        case 0: if (!line.empty()) line[test_random(state) % line.size()] = (char)test_random(state); break;  // a wrong byte
+        case 1: if (!line.empty()) line.resize(test_random(state) % line.size()); break;                      // cut anywhere
+        case 2: if (!line.empty()) line.insert(test_random(state) % line.size(), 1, (char)(test_random(state) % 0x20)); break;  // a control character
+        case 3: line.insert(line.empty() ? 0 : test_random(state) % line.size(), 1, (char)(0x80 + test_random(state) % 0x80)); break;
+        default: break;
+      }
+      if (test_random(state) % 3 == 0) line += '\r';
+      if (test_random(state) % 40 == 0) line += '\r';
+      differ += !same_canonical_form(line);
+      done++;
+    }
+    // Every start of a sequence of two bytes or more, well-formed or not, in front of a phrase.
+    for (uint32_t a = 0x80; a < 0x100; a++)
+      for (uint32_t b : { 0x00, 0x41, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF }) {
+        std::string line = { (char)a, (char)b };
+        if (a >= 0xE0) line += (char)(0x80 + test_random(state) % 0x48);
+        if (a >= 0xF0) line += (char)(0x80 + test_random(state) % 0x48);
+        differ += !same_canonical_form(line + "nineteen characters");
+        done++;
+      }
+    if (differ) { printf("FAIL: the normaliser differs from the reference on %ld of %ld inputs\n", differ, done); fails++; }
+    // The control: the comparison sees a difference where there is one.
+    {
+      CodePoints kept = { 0x65, 0x200D, 0x301 }, folded = kept;
+      normalize(kept, false);
+      reference::normalize(folded, true);
+      if (kept == folded) { puts("FAIL: the comparison with the reference sees no difference"); fails++; }
+    }
+  }
+
+  // Hangul is computed, with multiplications where the definition divides. Every syllable stays
+  // what it is, which it does only if it is taken apart and put together rightly; every syllable
+  // takes a final consonant if it has none and keeps it apart if it has one; and a sample of the
+  // syllables is put together from conjoining jamo.
+  {
+    long wrong = 0;
+    for (uint32_t s = 0; s < 11172; s++) {
+      const uint32_t final = 0x11A8 + s % 27;
+      CodePoints one = { 0xAC00 + s }, two = { 0xAC00 + s, final };
+      normalize(one, false);
+      normalize(two, false);
+      wrong += one != CodePoints({ 0xAC00 + s });
+      wrong += two != (s % 28 ? CodePoints({ 0xAC00 + s, final }) : CodePoints({ 0xAC00 + s + (final - 0x11A7) }));
+      if (s % 7 == 0) {
+        CodePoints jamo = { 0x1100 + s / 588, 0x1161 + s % 588 / 28 };
+        if (s % 28) jamo.push_back(0x11A7 + s % 28);
+        normalize(jamo, false);
+        wrong += jamo != one;
+      }
+    }
+    if (wrong) { printf("FAIL: Hangul syllables: %ld wrong\n", wrong); fails++; }
+  }
+
+  // What the layout of the normaliser rests on: the longest decomposition has 18 code points, a
+  // decomposition is at most 6 code points long for every byte of UTF-8 of what it replaces, and a
+  // code point of the canonical form needs at most 16 bytes when it is typed in its parts.
+  {
+    size_t longest = 0;
+    bool fits = true;
+    for (const UniDecomp &d : UNI_DECOMP) {
+      longest = std::max(longest, (size_t)d.len);
+      fits = fits && d.cp >= 0xA0 && d.len <= 6 * utf8_of(d.cp).size();
+    }
+    // The bytes of a composed code point typed as its parts; a part that is composed is opened too.
+    std::vector<size_t> typed(sizeof UNI_COMPOSE / sizeof UNI_COMPOSE[0], 0);
+    size_t most = 9;  // a Hangul syllable as three conjoining jamo
+    for (int pass = 0; pass < 8; pass++)
+      for (size_t i = 0; i < typed.size(); i++) {
+        size_t bytes = 0;
+        for (uint32_t part : { UNI_COMPOSE[i].first, UNI_COMPOSE[i].second }) {
+          size_t b = utf8_of(part).size();
+          for (size_t k = 0; k < typed.size(); k++)
+            if (UNI_COMPOSE[k].composed == part) b = std::max(b, typed[k]);
+          bytes += b;
+        }
+        typed[i] = bytes;
+        most = std::max(most, bytes);
+      }
+    if (longest != 18 || !fits || most * PHRASE_MAX > PHRASE_LINE_MAX) { printf("FAIL: the bounds of the normaliser: longest %zu, a code point in %zu bytes\n", longest, most); fails++; }
+  }
+
+  // The sort of the normaliser: every input of zeros and ones up to 12 elements (a network that sorts
+  // these sorts everything), and random inputs of other lengths, in both widths.
+  {
+    bool ok = true;
+    for (size_t n = 0; n <= 12; n++)
+      for (uint32_t bits = 0; bits < (1u << n); bits++) {
+        uint64_t wide[12];
+        uint32_t narrow[12];
+        size_t ones = 0;
+        for (size_t i = 0; i < n; i++) { wide[i] = narrow[i] = (bits >> i) & 1; ones += (bits >> i) & 1; }
+        ct_sort(wide, n);
+        ct_sort(narrow, n);
+        for (size_t i = 0; i < n; i++) ok = ok && wide[i] == (i >= n - ones ? 1u : 0u) && narrow[i] == wide[i];
+      }
+    uint64_t state = 0x1234567887654321ull;
+    for (size_t n : { 13, 17, 31, 32, 33, 100, 257, 1000, 4097 }) {
+      std::vector<uint64_t> wide(n), want;
+      std::vector<uint32_t> narrow(n), want32;
+      for (size_t i = 0; i < n; i++) {
+        wide[i] = test_random(state) >> (test_random(state) % 64);  // also values that differ in the top bit only
+        narrow[i] = (uint32_t)test_random(state) >> (test_random(state) % 32);
+      }
+      wide[n / 2] = ~(uint64_t)0;
+      narrow[n / 2] = ~0u;
+      want = wide;
+      want32 = narrow;
+      std::sort(want.begin(), want.end());
+      std::sort(want32.begin(), want32.end());
+      ct_sort(wide.data(), n);
+      ct_sort(narrow.data(), n);
+      ok = ok && wide == want && narrow == want32;
+    }
+    if (!ok) { puts("FAIL: the sort of the normaliser"); fails++; }
+  }
+
+  // A line of a Windows console becomes the same UTF-8 as with the plain conversion of the tests:
+  // pairs, halves of pairs in every place, and what has one, two and three bytes.
+  {
+    uint64_t state = 0x0123456789ABCDEFull;
+    long differ = 0;
+    for (int i = 0; i < 2000; i++) {
+      std::vector<uint16_t> w(i < 4 ? (size_t)i : test_random(state) % 40);
+      for (uint16_t &u : w) {
+        const uint64_t r = test_random(state);
+        switch (r % 6) {
+          case 0: u = (uint16_t)(0xD800 + (r >> 8) % 0x400); break;
+          case 1: u = (uint16_t)(0xDC00 + (r >> 8) % 0x400); break;
+          case 2: u = (uint16_t)(0x20 + (r >> 8) % 0x5F); break;
+          case 3: u = (uint16_t)(0x80 + (r >> 8) % 0x780); break;
+          default: u = (uint16_t)(r >> 8); break;
+        }
+      }
+      SecretBuf got, want;
+      const size_t len = utf16_to_utf8(w.data(), w.size(), got);
+      if (got.size() != 4 * w.size() || len > got.size()) { differ++; continue; }
+      got.resize(len);
+      reference::utf16_to_utf8(w.data(), w.size(), want);
+      differ += got != want;
+    }
+    if (differ) { printf("FAIL: UTF-16 to UTF-8: %ld lines differ from the reference\n", differ); fails++; }
+  }
+
+  // A phrase holds at most 1000 code points, counted as the 20 are, and comes from a line of at most
+  // 16000 bytes.
+  {
+    const std::string e_acute = utf8({ 0x65, 0x301 }), invisible = utf8({ 0x200B });
+    std::string ascii, kanji, music, typed_in_parts, out;
+    for (int i = 0; i < PHRASE_MAX; i++) {
+      ascii += (char)('a' + i % 26);
+      kanji += utf8({ 0x65E5 + (uint32_t)(i % 7) });
+      music += utf8({ 0x1D11E });
+      typed_in_parts += e_acute;
+    }
+    std::string filled = "twenty-two characters.";
+    while (filled.size() < PHRASE_LINE_MAX) filled += invisible;
+    const struct { const char *name; std::string in; PhraseFault want; size_t bytes; } cases[] = {
+      { "1000 characters of one byte", ascii, PHRASE_OK, 1000 },
+      { "1001 characters of one byte", ascii + "x", PHRASE_LONG, 0 },
+      { "1000 characters of three bytes", kanji, PHRASE_OK, 3000 },
+      { "1001 characters of three bytes", kanji + utf8({ 0x65E5 }), PHRASE_LONG, 0 },
+      { "1000 characters of four bytes", music, PHRASE_OK, 4000 },
+      { "1001 characters of four bytes", music + utf8({ 0x1D11E }), PHRASE_LONG, 0 },
+      { "1000 characters typed as 2000, with spaces and a CR behind them", typed_in_parts + "   \r", PHRASE_OK, 2000 },
+      { "1001 characters typed as 2002", typed_in_parts + e_acute, PHRASE_LONG, 0 },
+      { "1000 characters and invisible ones", ascii.substr(0, 500) + invisible + invisible + ascii.substr(500), PHRASE_OK, 1000 },
+      { "a line of 16000 bytes", filled, PHRASE_OK, 22 },
+      { "a line of 16000 bytes and a CR", filled + "\r", PHRASE_OK, 22 },
+      { "a line of 16001 bytes", filled + " ", PHRASE_LONG, 0 },
+      { "a line of 16001 bytes and a CR", filled + " \r", PHRASE_LONG, 0 },
+      { "a line of 40000 bytes", filled + filled + filled, PHRASE_LONG, 0 },
+      { "too long and not UTF-8", ascii + "x\xFF", PHRASE_NOT_UTF8, 0 },
+      { "too long with a control character", ascii + "\tx", PHRASE_CONTROL, 0 },
+    };
+    for (const auto &c : cases) {
+      const PhraseFault f = canon(c.in, out);
+      if (f != c.want || (f == PHRASE_OK && out.size() != c.bytes)) { printf("FAIL: the longest phrase: %s\n", c.name); fails++; }
+    }
   }
 
   // The Unicode tables are part of the file format: other tables give other keys for some phrases.
@@ -1640,6 +1903,7 @@ int main()
        "cipher round trips; whitening, salt, tweak and key-bit dependence; "
        "avalanche both ways; identical keys give distinct layers; fresh salt and IV per container; the two formats, their magics and their e-mail text; "
        "errors as exceptions; key file parser; secret buffers; "
-       "key files and e-mail text in other line endings and encodings; normalisation; phrase canonical form; Unicode tables");
+       "key files and e-mail text in other line endings and encodings; normalisation; phrase canonical form; "
+       "the normaliser against its reference, its sort and its bounds; Hangul; UTF-16; the longest phrase; Unicode tables");
   return 0;
 }

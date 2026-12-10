@@ -692,7 +692,7 @@ bool read_secret_line(const char *prompt, SecretBuf &s)
   NoEcho noecho(stdin_is_terminal());
   s.clear();
   if (noecho.failed) return false;
-  s.reserve(4096);  // a page; growth beyond it is wiped by the allocator
+  s.reserve(PHRASE_LINE_MAX + 2);  // the longest line that is kept, so the buffer never grows
   uint8_t c = 0;
   bool eof = false;
   for (;;) {
@@ -704,7 +704,9 @@ bool read_secret_line(const char *prompt, SecretBuf &s)
     }
     if (k <= 0) { eof = true; break; }
     if (c == '\n') break;
-    s.push_back(c);
+    // A longer line is read to its end and not kept: with two bytes more than a phrase may have,
+    // canonical_phrase sees that it is too long, also when a CR ends it.
+    if (s.size() < PHRASE_LINE_MAX + 2) s.push_back(c);
   }
   wipe(&c, sizeof c);
   return !(eof && s.empty());

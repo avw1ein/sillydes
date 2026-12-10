@@ -52,7 +52,7 @@ void usage()
     " infile       Data to be en/decrypted.\n"
     " outfile      Result of en/decryption.\n"
     " keyfile      Contains the eight keys.\n"
-    " phrase       Prompt for a phrase (min. 20 characters, 2 GiB of memory).\n"
+    " phrase       Prompt for a phrase (20 to 1000 characters, 2 GiB of memory).\n"
     " aes, des     Optional, when encrypting: the format to write. aes is format 5.3.0 (AES-128\n"
     "              layers), des (or SILLYDES_DES=1) is format 5.2.0 (DES layers). Without a word\n"
     "              or the variable: " + unasked + ". Decryption needs no word: the file says which it is.\n"

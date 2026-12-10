@@ -66,6 +66,10 @@ template <class T, class U> bool operator!=(const LockedAllocator<T> &, const Lo
 typedef std::vector<uint8_t, SecureAllocator<uint8_t>> Buf;
 typedef std::vector<uint8_t, LockedAllocator<uint8_t>> SecretBuf;
 
+// A phrase holds 20 to 1000 characters (code points) in its canonical form (text.h), and the line
+// that it is read from at most 16 bytes for every character it may hold.
+enum { PHRASE_MIN = 20, PHRASE_MAX = 1000, PHRASE_LINE_MAX = 16 * PHRASE_MAX };
+
 // A container, in every format:
 //   magic | log2(memory in KiB), passes, lanes, variant | salt | IV | ciphertext | HMAC-SHA-512 tag
 // What differs between the formats is the block of the cipher, and with it the IV (one block), the

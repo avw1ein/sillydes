@@ -12,16 +12,19 @@
 // In scope: the key schedule and the layer of DES and of AES-128 (the portable code, and the glue
 // around the AES instructions of the CPU where the build and the CPU have them), SHA-512, HMAC,
 // BLAKE2b, the MAC compare, the hex decoding of key files, and for both formats the key derivation
-// from a key file, the cipher in CBC mode, padding, and seal.
+// from a key file, the cipher in CBC mode, padding, and seal. The canonical form of a phrase (the
+// UTF-8 check, the normalisation, the count of its characters) and the UTF-8 of a line of a Windows
+// console, with the phrase secret: only whether the phrase can be used and how long its canonical
+// form is are made public.
 // Out of scope, by design (STRUCTURE.md section 12): Argon2id in phrase mode (data-dependent addressing),
-// the normalisation of a phrase, and what runs after authentication (unpad256 and unpad64 branch on
-// the length, which is public).
+// and what runs after authentication (unpad256 and unpad64 branch on the length, which is public).
 //
 // Plaintext and keys are marked undefined; whatever is meant to be public, a ciphertext, a tag, the
 // outcome of a comparison, is declassified before the program looks at it.
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <valgrind/memcheck.h>
 
 #include "aes.h"
@@ -33,6 +36,7 @@
 #include "sha512.h"
 #include "sillyaes_cipher.h"
 #include "sillydes_cipher.h"
+#include "text.h"
 
 static int fails;
 
@@ -48,6 +52,19 @@ static void expect(bool ok, const char *what)
 {
   if (!ok) { printf("FAIL: %s\n", what); fails++; }
 }
+
+// Test sources are ASCII: text outside it is made of code points.
+static void append_utf8(SecretBuf &s, std::initializer_list<uint32_t> cps)
+{
+  for (uint32_t c : cps) {
+    if (c < 0x80) s.push_back((uint8_t)c);
+    else if (c < 0x800) { s.push_back((uint8_t)(0xC0 | (c >> 6))); s.push_back((uint8_t)(0x80 | (c & 0x3F))); }
+    else if (c < 0x10000) { s.push_back((uint8_t)(0xE0 | (c >> 12))); s.push_back((uint8_t)(0x80 | ((c >> 6) & 0x3F))); s.push_back((uint8_t)(0x80 | (c & 0x3F))); }
+    else { s.push_back((uint8_t)(0xF0 | (c >> 18))); s.push_back((uint8_t)(0x80 | ((c >> 12) & 0x3F))); s.push_back((uint8_t)(0x80 | ((c >> 6) & 0x3F))); s.push_back((uint8_t)(0x80 | (c & 0x3F))); }
+  }
+}
+
+static void append_text(SecretBuf &s, const char *text) { s.insert(s.end(), text, text + strlen(text)); }
 
 // The control: a branch and a table index on a secret. Valgrind must report both; the test
 // ct_valgrind_detects_a_leak expects this run to fail, so that a silent harness cannot pass.
@@ -344,7 +361,58 @@ int main(int argc, char **argv)
            memcmp(km530.mackey, want530.mackey, 64) == 0 && km530.lenmask == want530.lenmask, "Argon2i key derivation of format 5.3.0");
   }
 
+  // The canonical form of a phrase, with the line secret. phrase_scan is all of canonical_phrase but
+  // its branches on what may be public: whether the phrase can be used, and the length of its
+  // canonical form. The answer is compared with the one of a run that has no secrets.
+  {
+    SecretBuf lines[8];
+    append_text(lines[0], "correct horse battery staple, twenty and more");
+    append_text(lines[1], "Stra");  // Latin, Greek, Japanese, and a character outside the BMP
+    append_utf8(lines[1], { 0xDF, 'e', ' ', 0x3A9, 0x3BC, 0x3AD, 0x3B3, 0x3B1, ' ', 0x65E5, 0x672C, 0x8A9E, 0x306E, 0x30C6, 0x30B9, 0x30C8, ' ', 0x1D11E });
+    append_text(lines[1], " and twenty more");
+    // Marks out of their order, a mark that is blocked, the longest decomposition, Hangul as syllables
+    // and as jamo, full-width and half-width forms, invisible characters, spaces and a CR at the end.
+    append_utf8(lines[2], { 'a', 0x315, 0x300, 0x5AE, 'b', ' ', 'e', 0x301, 0x301, ' ', 0xFDFA, ' ', 0xD55C, 0xAE00, ' ', 0x1112, 0x1161, 0x11AB, ' ',
+                            0xFF21, 0xFF76, 0xFF9E, 0x200B, 0xAD, 'x', 0x200D, 0x301, 0xA0, 0x3000, ' ', ' ', '\r' });
+    append_text(lines[3], "not UTF-8 \xC3\x28 in a phrase of some length");
+    append_text(lines[4], "a control \x09 character in a phrase of some length");
+    append_utf8(lines[5], { 's', 'h', 'o', 'r', 't', ' ', 0xE9 });
+    for (int i = 0; i <= PHRASE_MAX; i++) lines[6].push_back((uint8_t)('a' + i % 26));  // one character too many
+    append_utf8(lines[7], { 0xD55C, 0x11A8, ' ', 0xAC00, 0x11A8, ' ', 0x1100, 0x1161, ' ', 0x9C7, 0x9BE, ' ', 0x1E9B, 0x323, ' ', 0x301, 'A', 0x30A, ' ', 0x958, 0x344 });
+    append_text(lines[7], " and enough to make twenty");
+    const PhraseFault want_fault[8] = { PHRASE_OK, PHRASE_OK, PHRASE_OK, PHRASE_NOT_UTF8, PHRASE_CONTROL, PHRASE_SHORT, PHRASE_LONG, PHRASE_OK };
+    for (int k = 0; k < 8; k++) {
+      SecretBuf want = lines[k], out;
+      const PhraseFault fault = canonical_phrase(want);
+      expect(fault == want_fault[k], "canonical form of a phrase: what is refused");
+      PhraseScan r;
+      secret(lines[k].data(), lines[k].size());
+      phrase_scan(lines[k].data(), lines[k].size(), out, r);
+      declassify(&r, sizeof r);
+      declassify(out.data(), out.size());
+      declassify(lines[k].data(), lines[k].size());
+      const PhraseFault got = r.line_too_long ? PHRASE_LONG : r.not_utf8 ? PHRASE_NOT_UTF8 : r.control ? PHRASE_CONTROL : r.too_long ? PHRASE_LONG : r.too_short ? PHRASE_SHORT : PHRASE_OK;
+      expect(got == fault, "canonical form of a secret phrase: the fault");
+      if (got == PHRASE_OK) expect(r.len == want.size() && memcmp(out.data(), want.data(), r.len) == 0, "canonical form of a secret phrase");
+    }
+  }
+
+  // A line of a Windows console, UTF-16 with pairs and halves of pairs, becomes UTF-8.
+  {
+    uint16_t line[] = { 'p', 'h', 'r', 0xE9, 0x3A9, 0x65E5, 0xD834, 0xDD1E, 0xD800, 'x', 0xDC00, 0xDC00, 0xD834, 0xD834, 0xDD1E, 0x7FF, 0x800, 0xFFFF, 0xDBFF, 0xDFFF, 0xD800 };
+    const size_t n = sizeof line / sizeof line[0];
+    SecretBuf want, got;
+    const size_t want_len = utf16_to_utf8(line, n, want);
+    secret(line, sizeof line);
+    size_t len = utf16_to_utf8(line, n, got);
+    declassify(&len, sizeof len);
+    declassify(got.data(), got.size());
+    declassify(line, sizeof line);
+    expect(len == want_len && len == 46 && memcmp(got.data(), want.data(), len) == 0, "UTF-16 to UTF-8 of a secret line");
+  }
+
   if (fails) return 1;
-  puts("ok: no branch or address depends on a secret in DES, AES-128, SHA-512, HMAC, BLAKE2b, ct_equal, the hex decoder, and in both formats key derivation (key file, and a phrase through Argon2i), the cipher and seal");
+  puts("ok: no branch or address depends on a secret in DES, AES-128, SHA-512, HMAC, BLAKE2b, ct_equal, the hex decoder, and in both formats key derivation (key file, and a phrase through Argon2i), the cipher and seal; "
+       "nor on the phrase in its canonical form and in the UTF-8 of a console line");
   return 0;
 }

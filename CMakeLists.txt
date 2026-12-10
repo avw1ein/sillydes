@@ -241,7 +241,8 @@ endif()
 if(SILLYDES_REGENERATE_UNICODE)
   set(UCD "${SILLYDES_REGENERATE_UNICODE}")
   add_executable(gen_unicode EXCLUDE_FROM_ALL tools/gen_unicode.cpp)
-  add_executable(unicode_conformance EXCLUDE_FROM_ALL test/unicode_conformance.cpp)
+  add_executable(unicode_conformance EXCLUDE_FROM_ALL test/unicode_conformance.cpp test/text_reference.cpp)
+  target_include_directories(unicode_conformance PRIVATE test)
   target_link_libraries(unicode_conformance PRIVATE sillydes_core)
   set(GENERATED_TABLES ${CMAKE_BINARY_DIR}/unicode_tables.h)
   # The tables are part of the file format: regenerating them is for a new format only.
@@ -299,7 +300,7 @@ endif()
 if(SILLYDES_BUILD_TESTS)
   enable_testing()
 
-  add_executable(test_primitives test/test_primitives.cpp ${SILLYDES_TEST_OS_SOURCE})
+  add_executable(test_primitives test/test_primitives.cpp test/text_reference.cpp ${SILLYDES_TEST_OS_SOURCE})
   target_link_libraries(test_primitives PRIVATE sillydes_core)
   if(WIN32)
     target_link_libraries(test_primitives PRIVATE psapi advapi32)  # QueryWorkingSetEx: which pages are locked; advapi32: the access control list

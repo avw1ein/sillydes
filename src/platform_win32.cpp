@@ -12,6 +12,7 @@
 // so that a Windows Error Reporting dump of a crash leaves them out.
 
 #include "platform.h"
+#include "text.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -601,7 +602,7 @@ bool utf8_args(int argc, wchar_t **argv, std::vector<std::string> &out)
 
 namespace {
 
-typedef std::vector<wchar_t, LockedAllocator<wchar_t>> WideSecret;
+typedef std::vector<uint16_t, LockedAllocator<uint16_t>> WideSecret;  // UTF-16 code units
 
 DWORD console_prompt_mode;
 
@@ -637,53 +638,33 @@ struct NoEcho {
   }
 };
 
-void append_utf8(SecretBuf &s, uint32_t c)
-{
-  if (c < 0x80) {
-    s.push_back((uint8_t)c);
-  } else if (c < 0x800) {
-    s.push_back((uint8_t)(0xC0 | (c >> 6)));
-    s.push_back((uint8_t)(0x80 | (c & 0x3F)));
-  } else if (c < 0x10000) {
-    s.push_back((uint8_t)(0xE0 | (c >> 12)));
-    s.push_back((uint8_t)(0x80 | ((c >> 6) & 0x3F)));
-    s.push_back((uint8_t)(0x80 | (c & 0x3F)));
-  } else {
-    s.push_back((uint8_t)(0xF0 | (c >> 18)));
-    s.push_back((uint8_t)(0x80 | ((c >> 12) & 0x3F)));
-    s.push_back((uint8_t)(0x80 | ((c >> 6) & 0x3F)));
-    s.push_back((uint8_t)(0x80 | (c & 0x3F)));
-  }
-}
-
 // The line of a console: UTF-16 from ReadConsoleW, kept in a locked buffer that is wiped, and turned
-// into UTF-8 here, because the system converters allocate buffers of their own. An unpaired
-// surrogate becomes the three bytes of its number, which canonical_phrase refuses as invalid UTF-8.
+// into UTF-8 by utf16_to_utf8 in text.cpp, because the system converters allocate buffers of their
+// own and because that conversion does not branch on what was typed. An unpaired surrogate becomes
+// the three bytes of its number, which canonical_phrase refuses as invalid UTF-8. No more code units
+// are kept than the bytes that are kept of a line (read_secret_line): what follows is read and
+// dropped, and canonical_phrase refuses the line as too long.
 bool read_console_line(HANDLE in, SecretBuf &s)
 {
+  const size_t kept = PHRASE_LINE_MAX + 2;
   WideSecret w;
-  w.reserve(4096);
+  w.reserve(kept + 256);  // the buffer never grows
   bool eof = false;
   for (;;) {
     size_t at = w.size();
-    if (at + 256 > w.capacity()) w.reserve(w.capacity() * 2);  // the old block is wiped as it is freed
     w.resize(at + 256);
     DWORD got = 0;
     if (!ReadConsoleW(in, &w[at], 256, &got, nullptr) || got == 0) { eof = true; w.resize(at); break; }
     w.resize(at + got);
-    if (w.back() == L'\n') { w.pop_back(); break; }
+    const bool ended = w.back() == L'\n';
+    if (ended) w.pop_back();
+    if (w.size() > kept) w.resize(kept);
+    if (ended) break;
   }
   // Ctrl+Z at the start of a line is the end of the input, as Ctrl+D is on a Unix terminal.
   if (!w.empty() && w[0] == 0x1A) { eof = true; w.clear(); }
-  for (size_t i = 0; i < w.size(); i++) {
-    uint32_t c = w[i];
-    if (c >= 0xD800 && c < 0xDC00 && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] < 0xE000) {
-      c = 0x10000 + ((c - 0xD800) << 10) + (w[i + 1] - 0xDC00);
-      i++;
-    }
-    append_utf8(s, c);
-  }
-  secure_zero(w.data(), w.size() * sizeof(wchar_t));
+  s.resize(utf16_to_utf8(w.data(), w.size(), s));
+  secure_zero(w.data(), w.size() * sizeof(uint16_t));  // the rest of the block is wiped when it is released
   return !(eof && s.empty());
 }
 
@@ -696,7 +677,7 @@ bool read_secret_line(const char *prompt, SecretBuf &s)
   write_message(MSG_ERR, prompt);
   HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
   s.clear();
-  s.reserve(4096);
+  s.reserve(PHRASE_LINE_MAX + 2);  // the longest line that is kept, so the buffer never grows
   if (is_console(in)) {
     NoEcho noecho(in);
     if (noecho.failed) return false;
@@ -708,7 +689,9 @@ bool read_secret_line(const char *prompt, SecretBuf &s)
     DWORD got = 0;
     if (in == INVALID_HANDLE_VALUE || in == nullptr || !ReadFile(in, &c, 1, &got, nullptr) || got == 0) { eof = true; break; }
     if (c == '\n') break;
-    s.push_back(c);
+    // A longer line is read to its end and not kept: with two bytes more than a phrase may have,
+    // canonical_phrase sees that it is too long, also when a CR ends it.
+    if (s.size() < PHRASE_LINE_MAX + 2) s.push_back(c);
   }
   wipe(&c, sizeof c);
   return !(eof && s.empty());

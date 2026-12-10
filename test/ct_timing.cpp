@@ -9,12 +9,14 @@
 // Classes: differences of a MAC at its first byte and at its last (the compare and a whole unseal in
 // either format), digits against non-digits (the hex decoder), fixed against random data (DES,
 // AES-128, the core of format 5.3.0, HMAC), a zero key against a random one (the key schedules and the
-// key derivation of format 5.3.0). The program exits 1 if some test has |t| above 10 in
+// key derivation of format 5.3.0), a line of ASCII against one of other scripts and against one that
+// grows the most when it is normalised (the canonical form of a phrase, the UTF-8 of a console
+// line). The program exits 1 if some test has |t| above 10 in
 // every one of 3 rounds: noise on a shared machine passes in some round, a leak does not.
 //
 // Not a proof, and not a replacement for test/ct_valgrind.cpp, which sees every branch but not what
 // the CPU does with them; it is what can be run on every OS. Not constant-time on purpose and not
-// tested: Argon2id in phrase mode and the normalisation of a phrase.
+// tested: Argon2id in phrase mode.
 
 #include <algorithm>
 #include <chrono>
@@ -35,6 +37,7 @@
 #include "sha512.h"
 #include "sillyaes_cipher.h"
 #include "test_os.h"
+#include "text.h"
 
 namespace {
 
@@ -254,6 +257,40 @@ int main(int argc, char **argv)
     check("Hmac512, zero key or random key", [&](int cls) { memcpy(key, cls ? rkey : zkey, 64); }, [&] {
       for (int i = 0; i < 20; i++) Hmac512(key, 64).mac(msg.data(), 512, out);
       sink = out[0];
+    }, 2000 * scale);
+  }
+
+  // The canonical form of a phrase: three lines of 24 bytes. ASCII, which the normalisation leaves as
+  // it is; other scripts, with an accent typed apart, Hangul, a full-width letter, an invisible
+  // character and one outside the BMP; and eight times U+FDFA, which becomes 144 code points.
+  {
+    const uint8_t ascii[] = "twenty-four characters..";
+    const uint8_t mixed[] = { 0xC3, 0xA9, 0xCE, 0xA9, 0xE6, 0x97, 0xA5, 0xED, 0x95, 0x9C, 0xF0, 0x9D, 0x84, 0x9E, 'e', 0xCC, 0x81,
+                              0xEF, 0xBC, 0xA1, 0xE2, 0x80, 0x8B, 'x' };
+    uint8_t longest[24], line[24];
+    for (int i = 0; i < 24; i += 3) { longest[i] = 0xEF; longest[i + 1] = 0xB7; longest[i + 2] = 0xBA; }
+    SecretBuf out;
+    PhraseScan r;
+    phrase_scan(mixed, 24, out, r);
+    const bool mixed_ok = !r.not_utf8 && !r.control && !r.too_long && r.len == 23;
+    phrase_scan(longest, 24, out, r);
+    if (!mixed_ok || r.not_utf8 || r.control || r.too_long || r.len != 264) { puts("FAIL: the phrases of the timing test are not what they are meant to be"); failures++; }
+    check("phrase_scan, ASCII or other scripts", [&](int cls) { memcpy(line, cls ? mixed : ascii, 24); }, [&] {
+      phrase_scan(line, 24, out, r);
+      sink = r.len;
+    }, 600 * scale);
+    check("phrase_scan, ASCII or the longest result", [&](int cls) { memcpy(line, cls ? longest : ascii, 24); }, [&] {
+      phrase_scan(line, 24, out, r);
+      sink = r.len;
+    }, 600 * scale);
+
+    // A line of a Windows console: 24 code units of ASCII, or 12 pairs.
+    uint16_t plain[24], pairs[24], units[24];
+    for (int i = 0; i < 24; i++) { plain[i] = (uint16_t)('a' + i); pairs[i] = (uint16_t)(i % 2 ? 0xDD1E : 0xD834); }
+    check("utf16_to_utf8, ASCII or pairs", [&](int cls) { memcpy(units, cls ? pairs : plain, sizeof units); }, [&] {
+      uint64_t acc = 0;
+      for (int i = 0; i < 20; i++) acc += utf16_to_utf8(units, 24, out);
+      sink = acc;
     }, 2000 * scale);
   }
 

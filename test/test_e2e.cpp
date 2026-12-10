@@ -842,6 +842,10 @@ void refused_phrases()
   utf16_phrase += B({ '\n', 0 });
   const std::string latin1 = cat(cat(B({ 'c', 'r', 0xE8 }), "me br"), cat(B({ 0xFB }), cat("l", cat(B({ 0xE9 }), cat("e ", cat(B({ 0xE0 }), " la carte, please\n"))))));
   const std::string nine = utf8({ 0x65E5, 0x672C, 0x8A9E, 0x65E5, 0x672C, 0x8A9E, 0x65E5, 0x672C, 0x8A9E }) + "\n";
+  // One character more than a phrase may hold, and a phrase that may be used at the start of a line
+  // that is one byte longer than a line may be.
+  const std::string longer(PHRASE_MAX + 1, 'a');
+  const std::string spaced = "correct horse battery staple" + std::string(PHRASE_LINE_MAX + 1 - 28, ' ');
   const Case cases[] = {
     { latin1, "e", R("hello.sdes"), "not valid UTF-8", "Latin-1 phrase accepted" },
     { utf16_phrase, "e", R("hello.sdes"), "not valid UTF-8", "UTF-16 phrase accepted" },
@@ -849,6 +853,10 @@ void refused_phrases()
     { "correct horse battery staple\x1b[D\n", "e", R("hello.sdes"), "control character", "phrase with an arrow key accepted" },
     { "correct horse\tbattery staple\n", "dm", T("p.txt"), "control character", "phrase with a tab accepted for decryption" },
     { nine, "e", R("hello.sdes"), "too short", "phrase of nine characters in 27 bytes accepted" },
+    { longer + "\n", "e", R("hello.sdes"), "too long", "phrase of 1001 characters accepted" },
+    { longer + "\r\n", "dm", T("p.txt"), "too long", "phrase of 1001 characters accepted for decryption" },
+    { spaced + "\n", "e", R("hello.sdes"), "too long", "a line of more than 16000 bytes accepted" },
+    { std::string(100000, 'a') + "\n" + "correct horse battery staple\n", "e", R("hello.sdes"), "too long", "a line of 100000 bytes accepted, or what follows it taken for the phrase" },
   };
   for (const Case &c : cases) {
     RunOptions o = with_stdin(c.stdin_data);
@@ -856,7 +864,7 @@ void refused_phrases()
     RunResult r = sd(act(c.act, c.in, T("refused"), "phrase"), o);
     need(r.code == 10 && !file_exists(T("refused")) && r.err.find(c.message) != std::string::npos, c.what);
   }
-  passed("phrases that are not UTF-8, hold a control character or are too short are refused before the key derivation");
+  passed("phrases that are not UTF-8, hold a control character, are too short or too long are refused before the key derivation");
 }
 
 void data_is_bytes()
@@ -1043,27 +1051,30 @@ void terminal_tests(const std::string &nfc)
 
   // Encryption asks twice. The phrase has Latin, Greek and Japanese text and a character outside the
   // BMP (a surrogate pair on Windows), and must be the same keys as the same text through a pipe.
-  t = run_on_terminal(exe, with(act("e", T("t.txt"), T("t.bin"), "phrase"), "argon2id"), { { "minimum", nfc + enter }, { "Repeat", nfc + enter } });
+  t = run_on_terminal(exe, with(act("e", T("t.txt"), T("t.bin"), "phrase"), "argon2id"), { { "Enter key phrase", nfc + enter }, { "Repeat", nfc + enter } });
   ran(t, 0, "encryption with a typed phrase");
   need(silent(t), "the typed phrase was echoed");
   sd_ok(act("d", T("t.bin"), T("t.out"), "phrase"), "decryption through a pipe of a file made with a typed phrase", with_stdin(nfc + "\n"));
   need(get(T("t.out")) == get(T("t.txt")), "typed phrase and piped phrase give different keys");
-  t = run_on_terminal(exe, act("d", T("t.bin"), T("t.out2"), "phrase"), { { "minimum", nfc + enter } });
+  t = run_on_terminal(exe, act("d", T("t.bin"), T("t.out2"), "phrase"), { { "Enter key phrase", nfc + enter } });
   ran(t, 0, "decryption with a typed phrase");
   need(silent(t), "the typed phrase was echoed on decryption");
   need(get(T("t.out2")) == get(T("t.txt")), "typed decryption mismatch");
   passed("a phrase typed into a terminal, with a character outside the BMP, is not echoed and gives the keys of the same phrase piped");
 
-  // A phrase that is too short, then one that does not match its repetition, then a good pair.
+  // A phrase that is too short, one that is too long, then one that does not match its repetition,
+  // then a good pair.
   t = run_on_terminal(exe, with(act("e", T("t.txt"), T("t2.bin"), "phrase"), "argon2id"),
-                      { { "minimum", "too short" + enter }, { "minimum", nfc + enter }, { "Repeat", nfc + "x" + enter },
-                        { "minimum", nfc + enter }, { "Repeat", nfc + enter } });
+                      { { "Enter key phrase", "too short" + enter }, { "Enter key phrase", std::string(PHRASE_MAX + 1, 'a') + enter },
+                        { "Enter key phrase", nfc + enter }, { "Repeat", nfc + "x" + enter },
+                        { "Enter key phrase", nfc + enter }, { "Repeat", nfc + enter } });
   ran(t, 0, "retries at the prompt");
   need(t.output.find("too short") != std::string::npos, "no message for a short phrase: " + t.output);
+  need(t.output.find("too long") != std::string::npos, "no message for a long phrase: " + t.output);
   need(t.output.find("differ") != std::string::npos, "no message for phrases that differ: " + t.output);
   sd_ok(act("d", T("t2.bin"), T("t2.out"), "phrase"), "decryption after retries", with_stdin(nfc + "\n"));
   need(get(T("t2.out")) == get(T("t.txt")), "the pair accepted after the retries is not the phrase");
-  passed("a short phrase and a repetition that differs are asked again");
+  passed("a short phrase, a long phrase and a repetition that differs are asked again");
 
   // The end of input: Ctrl+D on a Unix terminal, Ctrl+Z on Windows.
 #ifdef _WIN32
@@ -1071,7 +1082,7 @@ void terminal_tests(const std::string &nfc)
 #else
   const std::string eof = "\x04";
 #endif
-  t = run_on_terminal(exe, act("e", T("t.txt"), T("t3.bin"), "phrase"), { { "minimum", eof } });
+  t = run_on_terminal(exe, act("e", T("t.txt"), T("t3.bin"), "phrase"), { { "Enter key phrase", eof } });
   ran(t, 10, "the end of input at the prompt");
   need(!file_exists(T("t3.bin")), "an output file after the end of input");
   passed("the end of input at the phrase prompt is error 10");
@@ -1148,6 +1159,15 @@ void powershell_tests(const std::string &nfc)
 #endif
 
 // ---- memory residue (Linux: a preloaded library searches the exited process)
+
+// The low n bytes of v, the lowest first, as hexadecimal digits: how a little-endian CPU holds it.
+std::string little_endian(uint64_t v, int n)
+{
+  std::string hex;
+  char buf[4];
+  for (int i = 0; i < n; i++) { snprintf(buf, sizeof buf, "%02x", (unsigned)(v >> (8 * i) & 0xFF)); hex += buf; }
+  return hex;
+}
 
 std::string mask(const std::string &s)
 {
@@ -1399,22 +1419,44 @@ void residue_with(const Scanner &sc, const std::string &nfc, const std::string &
   }
   passed("no key that format 5.3.0 derives left in memory: AES keys and round keys, mask key, MAC key, whitening, tweak, the key bytes of a phrase");
 
-  // A phrase longer than the 4096-byte read buffer, so that the buffer grows; random, so that a stale
-  // partial copy is recognisable by 16 bytes taken from the start and from the middle. In format 5.2.0;
-  // the phrase after this one is in format 5.3.0.
+  // The longest phrase: 1000 characters, 500 of ASCII and 500 of four bytes, all random, so that a
+  // stale copy is recognisable by a few of them. The normalisation holds a phrase in other forms than
+  // its bytes (src/text.cpp), and each is a mark, for the ASCII characters 100 and after: the code
+  // points as 32-bit values in the slots of their bytes, the cells of the first sort (the number of
+  // the starter, the place, the code point), the cells after the composition (the place, the code
+  // point) and the cells of the bytes (the place, the byte). For two of the characters of four bytes
+  // the slots, with nothing in the slots of the bytes that follow the first. In format 5.2.0; the
+  // phrase after this one is in format 5.3.0.
   const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string lng;
-  for (int i = 0; i < 5000; i++) lng += alphabet[rng() % alphabet.size()];
-  const std::string pmarks = mask(lng.substr(0, 16)) + "," + mask(lng.substr(2500, 16)) + "," + mask(PT);
+  std::string lng, slots, sorted, composed, bytes, wide;
+  for (int i = 0; i < PHRASE_MAX / 2; i++) lng += alphabet[rng() % alphabet.size()];
+  for (int i = 0; i < PHRASE_MAX / 2; i++) {
+    const uint32_t c = 0x20000 + (uint32_t)(rng() % 0xA000);  // CJK unified ideographs, extension B
+    lng += utf8({ c });
+    if (i == 100 || i == 101) wide += little_endian(c, 4) + (i == 100 ? std::string(24, 'f') : "");
+  }
+  for (uint64_t k = 100; k < 104; k++) {
+    const uint64_t c = (unsigned char)lng[(size_t)k];
+    slots += little_endian(c, 4);
+    bytes += little_endian(k * 4 << 8 | c, 4);
+    if (k < 102) {
+      sorted += little_endian((k + 1) << 46 | (k * 6) << 21 | c, 8);
+      composed += little_endian(k << 21 | c, 8);
+    }
+  }
+  const std::string pmarks = mask(lng.substr(0, 16)) + "," + mask(lng.substr(250, 16)) + "," + mask(lng.substr(500 + 4 * 100, 16)) + "," + maskhex(slots) + "," +
+                             maskhex(sorted) + "," + maskhex(composed) + "," + maskhex(bytes) + "," + maskhex(wide) + "," + mask(PT);
   need(hits(pmarks, exe, with(with(act("e", T("rin.txt"), T("lp.bin"), "phrase"), "des"), "argon2id"), lng + "\n") == 0, "phrase or plaintext left in memory after encryption");
   need(hits(pmarks, exe, act("d", T("lp.bin"), T("lp.out"), "phrase"), lng + "\n") == 0, "phrase or plaintext left in memory after decryption");
   need(get(T("lp.out")) == rin, "residue test phrase round trip");
-  need(hits(pmarks, exe, act("d", T("lp.bin"), T("x"), "phrase"), lng.substr(0, 4999) + "\n") == 0, "phrase left in memory after authentication failure");
-  passed("no phrase left in memory, also after an error; a 5000-character phrase round-trips");
+  need(hits(pmarks, exe, act("d", T("lp.bin"), T("x"), "phrase"), lng.substr(0, lng.size() - 4) + "\n") == 0, "phrase left in memory after authentication failure");
+  passed("no phrase left in memory in any of its forms, also after an error; a phrase of 1000 characters round-trips");
 
-  // A phrase outside ASCII goes through the normalisation, which holds it as code points too. The marks:
-  // the Japanese part of the phrase as UTF-8, and its first four characters as 32-bit values.
-  const std::string umarks = maskhex("e697a5e69cace8aa9ee381aee38386e382b9e38388") + "," + maskhex("e56500002c6700009e8a00006e300000") + "," + mask(PT);
+  // A phrase outside ASCII, typed in two ways. The marks: the Japanese part of the phrase as UTF-8, and
+  // its first two characters as the normalisation holds them however the phrase is typed, 32-bit
+  // values in the slots of their first bytes with nothing in the slots of the two bytes that follow.
+  const std::string umarks = maskhex("e697a5e69cace8aa9ee381aee38386e382b9e38388") + "," +
+                             maskhex("e5650000ffffffffffffffff2c670000") + "," + mask(PT);
   need(hits(umarks, exe, with(with(act("e", T("rin.txt"), T("up.bin"), "phrase"), "aes"), "argon2id"), other + "\r\n") == 0, "non-ASCII phrase or plaintext left in memory after encryption");
   need(hits(umarks, exe, act("d", T("up.bin"), T("up.out"), "phrase"), nfc + "\n") == 0, "non-ASCII phrase or plaintext left in memory after decryption");
   need(get(T("up.out")) == rin, "residue test non-ASCII round trip");
