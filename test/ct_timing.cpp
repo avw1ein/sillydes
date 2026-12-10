@@ -272,7 +272,7 @@ int main(int argc, char **argv)
     SecretBuf out;
     PhraseScan r;
     phrase_scan(mixed, 24, out, r);
-    const bool mixed_ok = !r.not_utf8 && !r.control && !r.too_long && r.len == 23;
+    const bool mixed_ok = !r.not_utf8 && !r.control && !r.too_long && r.len == 18;
     phrase_scan(longest, 24, out, r);
     if (!mixed_ok || r.not_utf8 || r.control || r.too_long || r.len != 264) { puts("FAIL: the phrases of the timing test are not what they are meant to be"); failures++; }
     check("phrase_scan, ASCII or other scripts", [&](int cls) { memcpy(line, cls ? mixed : ascii, 24); }, [&] {

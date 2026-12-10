@@ -26,7 +26,7 @@ Features:
 - CRC-32 check on e-mail output.
 - Key phrase (Argon2i, or Argon2id on request, 2 GiB of memory, salted) or key file; one key file serves both formats.
 - One phrase gives the same keys on every system, however it was typed (Unicode NFKC).
-- Constant-time AES-128 and DES: no key- or data-dependent memory access or branch during encryption.
+- Constant-time AES-128 and DES: no key- or data-dependent memory access or branch during encryption. The same holds for the phrase on its way to the key derivation.
 - Linux, macOS and Windows (x86-64 and arm64), the same two file formats: files made on one system open on every other.
 - Self-contained: AES-128, DES, SHA-512, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.

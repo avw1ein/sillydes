@@ -38,7 +38,7 @@ flowchart TD
     K --> lm["lenmask = first byte of HMAC(K, 'SillyDES 5.3.0 pad' + salt)"]
 ```
 
-The phrase arrives here in its canonical form (@sec:st-7-1), with at least 20 characters and no upper limit; its bytes are the Argon2 password (@sec:st-7-2). In format 5.2.0 with a key file the salt does not feed key derivation but still feeds the whitening and tweaks, so two files made with the same key file share nothing. In format 5.3.0 the salt is in every key, with a key file as with a phrase, which is why its cipher is not given the salt; the mask key keys the whitening and the tweak. K and the HMAC outputs that are not kept are wiped before `derive_keys_530` returns.
+The phrase arrives here in its canonical form (@sec:st-7-1), with 20 to 1000 characters; its bytes are the Argon2 password (@sec:st-7-2). In format 5.2.0 with a key file the salt does not feed key derivation but still feeds the whitening and tweaks, so two files made with the same key file share nothing. In format 5.3.0 the salt is in every key, with a key file as with a phrase, which is why its cipher is not given the salt; the mask key keys the whitening and the tweak. K and the HMAC outputs that are not kept are wiped before `derive_keys_530` returns.
 
 ### One block {#sec:st-5-2}
 
@@ -194,9 +194,9 @@ stateDiagram-v2
 
 Echo is switched off on a terminal, and switched back on by a destructor however the prompt is left; if it cannot be switched off, `read_secret_line` reads nothing and the program stops with error 10.
 
-The phrase is read by `read_secret_line` of the platform layer into a `SecretBuf`, so no stdio buffer holds a copy and a phrase of any length can grow the buffer without leaving a stale one: with `read(2)`, one byte at a time, on Linux and macOS, and on Windows with `ReadConsoleW` on a console (UTF-16, converted strictly to UTF-8, an unpaired surrogate is refused; a line that starts with Ctrl+Z is the end of the input) and with `ReadFile` on a pipe or a file, where the bytes are taken as they come, which is why a PowerShell 5.1 pipe of ASCII (every other character a `?`) cannot be told from the real phrase.
+The phrase is read by `read_secret_line` of the platform layer into a `SecretBuf` that is reserved once for all that is kept of a line, 16002 bytes, so no stdio buffer holds a copy and the buffer never grows: what a line has beyond that is read and not kept, and `canonical_phrase` refuses the line as too long (@sec:st-7-1). It is read with `read(2)`, one byte at a time, on Linux and macOS, and on Windows with `ReadConsoleW` on a console (UTF-16, of which as many code units are kept as bytes of a line, made UTF-8 by `utf16_to_utf8` of `src/text.cpp` without a branch on what was typed; an unpaired surrogate is refused; a line that starts with Ctrl+Z is the end of the input) and with `ReadFile` on a pipe or a file, where the bytes are taken as they come, which is why a PowerShell 5.1 pipe of ASCII (every other character a `?`) cannot be told from the real phrase.
 
-Piped input is read once and never confirmed. The confirmation compares canonical forms.
+Piped input is read once and never confirmed. The confirmation compares canonical forms: their lengths, and then their bytes with `ct_equal`.
 
 ### The canonical form of a phrase {#sec:st-7-1}
 
@@ -209,13 +209,24 @@ What a terminal or a pipe delivers for one typed phrase differs between systems,
 | 3 | No control character (U+0000-001F, U+007F-009F), so no tab and no escape sequence of an arrow key | refused |
 | 4 | Normalise: compatibility decomposition, removal of the code points with the property Default_Ignorable_Code_Point, canonical ordering, canonical composition. This is NFKC of the text without its invisible characters | |
 | 5 | Remove trailing spaces | |
-| 6 | At least 20 code points must be left | refused |
+| 6 | At least 20 and at most 1000 code points must be left | refused |
 
-Step 4 makes one phrase of an accent typed as a separate character, of full-width and half-width forms, of no-break and other spaces and of ligatures, and removes zero width characters, soft hyphens, direction marks, variation selectors and a byte order mark. Leading spaces, case and look-alike characters are left as they are. A phrase of ASCII only skips step 4 and touches no table. A refused phrase is asked again on a terminal and is error 10 otherwise; that happens before the key derivation, so an unusable phrase never costs the 2 GiB of Argon2 and never ends in error 13.
+Step 4 makes one phrase of an accent typed as a separate character, of full-width and half-width forms, of no-break and other spaces and of ligatures, and removes zero width characters, soft hyphens, direction marks, variation selectors and a byte order mark. Leading spaces, case and look-alike characters are left as they are. A line of more than 16000 bytes, a CR at its end not counted, is refused as too long before step 1 and without being looked at: that is 16 bytes for each of the 1000 code points, and a code point of the canonical form needs at most 12 when it is typed in its parts (`test_primitives` computes that from the tables). A refused phrase is asked again on a terminal and is error 10 otherwise; that happens before the key derivation, so an unusable phrase never costs the 2 GiB of Argon2 and never ends in error 13.
 
 **These rules are part of the file format**: they decide which keys a phrase gives. So are the tables in `src/unicode_tables.h`, which `tools/gen_unicode.cpp` makes from the Unicode Character Database, version 18.0.0: 5982 decompositions, 422 ranges of combining classes, 961 composition pairs and 17 ranges of ignorable code points; Hangul syllables are computed. Characters that a later Unicode version adds pass through unchanged. `test_primitives` compares a SHA-512 of the tables with a stored value, so that tables of another version cannot slip in under the same format name.
 
-The phrase is decoded into 32-bit code points for step 4. Those vectors use `LockedAllocator` like the phrase itself, so they are locked, wiped and unmapped when released. The normalisation is not constant-time: its table lookups and branches depend on the phrase.
+**The canonical form is computed in constant time.** No branch, no memory address and no division depends on the characters of the phrase, and every loop runs to a bound that follows from the number of bytes of the line. `phrase_scan` in `src/text.cpp` does steps 1 to 6 in this way:
+
+- The UTF-8 check and the decoding are one pass with its state in masks. A code point is put in the slot of its first byte; the slots of its other bytes hold nothing.
+- Decomposition: every slot is compared with all 5982 entries of the table, and a Hangul syllable is taken apart with multiplications where the definition divides. What slot $i$ becomes goes to the cells from $6i$ on. Six cells for every byte are enough: the longest decomposition has 18 code points and replaces the three bytes of U+FDFA, and a code point of two or of four bytes becomes at most three.
+- Every cell is compared with all 17 ranges of ignorable code points and all 422 ranges of combining classes.
+- Canonical ordering is one sort of all cells, by the number of the starter before them, their class and their place. The sort is the merge exchange of [Knuth](#ref-knuth-1998) (algorithm 5.2.2M): which cells are compared depends on their number alone, and two cells change places through a mask.
+- Composition is one pass. The starter is kept in a variable while marks may still join it and is written when the next starter comes, with the place where it stood; every pair is compared with all 961 pairs of the table and with the arithmetic of Hangul.
+- Every code point becomes four cells of one byte of UTF-8, and a second sort brings the bytes into their order and next to each other. One pass from the end drops the trailing spaces and counts the bytes and the code points.
+
+A choice between two values is made with a mask (`sel`), never with a branch, and `value_barrier` stands where a mask is made, so that the compiler cannot turn it back into one. `canonical_phrase` is `phrase_scan` and the branches on what it found: whether the phrase can be used, and how long its canonical form is. So what an observer of the time or of the cache can learn of a phrase is the number of bytes of the line, the number of bytes of its canonical form, which is the length of what Argon2 is given, and the refusal. `normalize`, by which the tests reach step 4, is the same code with 18 cells for a code point.
+
+A cell is a 64-bit word (the code point in 21 bits, its place in 17, its class in 8, the number of its starter in 17) and a byte cell a 32-bit word. They are in vectors with `LockedAllocator` like the phrase itself, so they are locked, wiped and unmapped when released, and the arrays on the stack that hold a decomposition are wiped before they are left. When the canonical form is made, the phrase is given a buffer of its own size, and the larger ones of the reader and of the normalisation are wiped and released before the keys are derived. The work is about 15 microseconds for every byte of the line on a recent Linux PC, 1.8 ms for a line of 100 bytes and 0.24 s for the longest line, and the memory is 172 bytes for every byte of the line, 17 KB and 2.8 MB for the same two.
 
 ### From the phrase to the keys {#sec:st-7-2}
 

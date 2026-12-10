@@ -21,8 +21,9 @@ BIN=${1:?usage: ct_branches.sh binary}
 # Mangled names of functions that must not contain a conditional branch.
 MUST_BE_BRANCHFREE="_Z9hex_digith"
 # What the report covers, as extended regular expressions on the mangled names.
-# The functions of src/text.cpp that work on a phrase: none of them may divide.
-NO_DIVISION='canonical_phrase|phrase_scan|utf16_to_utf8|ct_sort|merge_exchange|_Z9normalizeR|N_1L9decompose|N_1L7compose|N_1L15combining_class|N_1L9ignorable|N_1L4fold|N_1L6encode|N_1L6gather'
+# The functions of src/text.cpp that work on a phrase: none of them may divide. Those of its unnamed
+# namespace have an L in their name with gcc and none with clang.
+NO_DIVISION='canonical_phrase|phrase_scan|utf16_to_utf8|ct_sort|merge_exchange|_Z9normalizeR|N_1L?9decomposeE|N_1L?7composeE|N_1L?15combining_classE|N_1L?9ignorableE|N_1L?4foldE|N_1L?6encodeE|N_1L?6gatherE|N_1L?6div588E|N_1L?5div28E|N_1L?5sel64E|N_1L?6beforeE'
 REPORT="Des|Aes128|aes_hw|Sha512|Hmac512|Blake2b|blake2b_long|ct_equal|hex_digit|has_weak_key|SillyDesCipher|SillyAesCipher|quarter_shuffle|pad256|pad64|derive_keys|length_mask|$NO_DIVISION"
 
 OBJDUMP=${OBJDUMP:-objdump}
@@ -52,11 +53,18 @@ for f in $MUST_BE_BRANCHFREE; do
   if [ "$n" != 0 ]; then echo "FAIL: $f has $n conditional branches and must have none"; status=1; fi
 done
 # The normaliser: no division in any of its functions. The control is the rest of the binary, which
-# divides somewhere; if no division is seen at all, the rule has seen nothing.
+# divides somewhere; if no division is seen at all, the rule has seen nothing. The names of the
+# division instructions are known for x86-64 and arm64 only.
 checked=$(awk -v re="$NO_DIVISION" '$3 ~ re' <<<"$COUNTS" | wc -l)
 total=$(awk '{ n += $4 } END { print n + 0 }' <<<"$COUNTS")
-if [ "$checked" = 0 ]; then echo "FAIL: no function of the phrase normaliser is in the binary (renamed?)"; status=1; fi
-if [ "$total" = 0 ]; then echo "FAIL: no division instruction is seen anywhere in the binary, so the rule for the normaliser is blind"; status=1; fi
-awk -v re="$NO_DIVISION" '$3 ~ re && $4 > 0 { printf "FAIL: %s has %d division instructions and must have none\n", $3, $4; bad = 1 } END { exit bad }' <<<"$COUNTS" || status=1
-[ "$status" = 0 ] && echo "ok: the functions that must be free of conditional branches are, and the $checked functions of the phrase normaliser hold no division"
+divisions="the $checked functions of the phrase normaliser hold no division"
+if ! grep -m1 'file format' <<<"$DUMP" | grep -Eq 'x86-64|aarch64'; then
+  echo "ct_branches: the division instructions of this architecture are not known, the normaliser is not checked for them"
+  divisions="the phrase normaliser was not checked for divisions"
+else
+  if [ "$checked" = 0 ]; then echo "FAIL: no function of the phrase normaliser is in the binary (renamed?)"; status=1; fi
+  if [ "$total" = 0 ]; then echo "FAIL: no division instruction is seen anywhere in the binary, so the rule for the normaliser is blind"; status=1; fi
+  awk -v re="$NO_DIVISION" '$3 ~ re && $4 > 0 { printf "FAIL: %s has %d division instructions and must have none\n", $3, $4; bad = 1 } END { exit bad }' <<<"$COUNTS" || status=1
+fi
+[ "$status" = 0 ] && echo "ok: the functions that must be free of conditional branches are, and $divisions"
 exit $status

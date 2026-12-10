@@ -30,7 +30,7 @@ The whitening between the layers and the tweak depend on all 512 key bits, so a 
 
 ## Phrase {#sec:rd-7-phrase}
 
-Put `phrase` on the command line instead of `key=` (and, if you want the program to refuse to run when the 2 GiB table could be swapped out, `requirelock` after it; @sec:rd-8). The program prompts for a phrase of at least 20 characters; there is no upper limit. The keys are derived with Argon2 (RFC 9106), a slow function that needs 2 GiB of memory, and a random salt, so the same phrase gives different keys for every file and every guess costs an attacker that memory as well. This is the same in both formats. If the machine cannot provide 2 GiB, the program stops with error 7 rather than running with less (@sec:rd-9 says how each system decides that). The time that the derivation takes passes again when a file is opened.
+Put `phrase` on the command line instead of `key=` (and, if you want the program to refuse to run when the 2 GiB table could be swapped out, `requirelock` after it; @sec:rd-8). The program prompts for a phrase of 20 to 1000 characters. The keys are derived with Argon2 (RFC 9106), a slow function that needs 2 GiB of memory, and a random salt, so the same phrase gives different keys for every file and every guess costs an attacker that memory as well. This is the same in both formats. If the machine cannot provide 2 GiB, the program stops with error 7 rather than running with less (@sec:rd-9 says how each system decides that). The time that the derivation takes passes again when a file is opened.
 
 **Argon2i and Argon2id.** The program has two variants of Argon2, and a file says in its header which one made its keys:
 
@@ -43,7 +43,7 @@ Deriving the keys with Argon2id takes about 2 seconds on Linux and on a Mac with
 
 Argon2id reads memory at places that depend on the phrase during most of its run, and on a machine where other, untrusted code runs at the same time on the same processor (a shared server, a virtual machine on shared hardware, a CI runner, a workstation with other users) such a program can watch the processor cache and use what it sees to test guesses of the phrase. Argon2i addresses memory independently of the phrase from beginning to end, so there is nothing to watch; the price is the longer run, and less resistance to attacks that trade time for memory, which the extra passes make up for (RFC 9106 section 7).
 
-Argon2id is what RFC 9106 recommends, and on a machine that only you use, where no such program runs, `argon2id` saves the time. Argon2i does not help against whoever controls the machine itself (the administrator, the hypervisor), who can read the phrase and the table from memory, and the normalisation of a phrase with characters outside ASCII is not constant-time either, so use an ASCII phrase if this is your concern (@sec:ac-8).
+Argon2id is what RFC 9106 recommends, and on a machine that only you use, where no such program runs, `argon2id` saves the time. Argon2i does not help against whoever controls the machine itself (the administrator, the hypervisor), who can read the phrase and the table from memory. Before Argon2 the phrase is brought into its canonical form (below), and that is done in the same steps and with the same memory accesses for every phrase of one length, whatever its characters: such a program can learn how long the phrase is and nothing else about it (@sec:ac-8).
 
 Which variant a file uses is written in its header and is checked with the rest of it, so opening a file takes no word and no variable (a word or a variable given when decrypting is ignored). The header is read before the file can be checked, so the program runs a phrase only through the two derivations above, the ones that encryption writes: a file whose header asks for anything else (less memory, other passes or lanes) is error 13, and the phrase is not used for it.
 
@@ -57,7 +57,7 @@ Before the keys are derived, the phrase is brought into one canonical form, so t
 - The phrase must be valid UTF-8 and must not hold a control character, such as a tab or what an arrow key sends. Otherwise it is refused, for encryption and for decryption alike, before anything is derived: on a terminal the program asks again, otherwise it stops with error 10.
 - Characters that can be entered in more than one way become one (Unicode normalisation form NFKC, Unicode 18.0.0): an accented letter typed as one character or as a letter followed by its accent, full-width and half-width forms, no-break and other spaces, ligatures.
 - Invisible characters are removed: zero width spaces and joiners, soft hyphens, direction marks, variation selectors, a byte order mark.
-- The 20 characters are counted after all this, as characters and not as bytes.
+- The phrase must hold at least 20 and at most 1000 characters, counted after all this, as characters and not as bytes. A phrase with fewer or with more is refused in the same way as one that is not valid UTF-8. So is a line of more than 16000 bytes, whatever it holds: that is 16 bytes for every character a phrase may have.
 
 What stays different: upper and lower case, and characters that only look alike, such as straight and curly quotes, a hyphen and a dash, or a Latin and a Cyrillic letter. When a phrase is piped in, the pipe must carry UTF-8; a shell that converts the phrase to another character set before SillyDES sees it gives another phrase, and SillyDES cannot tell. A phrase of random printable ASCII characters avoids all of this.
 
@@ -80,6 +80,8 @@ Characters assigned in Unicode after version 18.0.0 are not folded, and the fold
 | 128 bits | 20 | 22 | 32 | 10 |
 | 256 bits | 39 | 43 | 64 | 20 |
 | 512 bits (the cipher's ceiling) | 78 | 86 | 128 | 40 |
+
+The 1000 characters that a phrase may hold are several times what any row of this table asks for.
 
 Against a quantum computer the effective strength of a phrase halves (Grover's algorithm): for 128 bits of post-quantum security take the 256-bit row, for the cipher's full post-quantum level the 512-bit row. Details are in @sec:ac-8. If you must rely on memory alone, use a long sentence that exists nowhere else, and treat it as the weaker option it is.
 

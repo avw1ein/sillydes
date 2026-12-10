@@ -13,10 +13,36 @@ the section of the tag's version as the text of the GitHub Release.
 
 ### Changed
 
+- **The canonical form of a phrase is computed in constant time.** No branch, no memory address and
+  no division depends on the characters of the phrase: every Unicode table is read from its first
+  entry to its last for every character, a choice is made with a mask, and the order comes from a
+  sort whose comparisons are fixed. An observer of the time or of the processor cache on a shared
+  machine can learn the length of the line, the length of the canonical form and that a phrase was
+  refused, and nothing about its characters. The work is about 15 microseconds for every byte of the
+  line: 2 ms for a line of 100 bytes. The file formats and the Unicode tables are unchanged.
+- **A phrase holds 20 to 1000 characters**, counted in its canonical form, for encryption and for
+  decryption. A phrase with more is refused with "Phrase too long.": asked again on a terminal,
+  error 10 otherwise, before the keys are derived. So is a line of more than 16000 bytes. The 1000
+  characters are several times what the 512 bits of the keys can take in. The prompt and the usage
+  text say "20 to 1000 characters".
+- On a Windows console the typed line becomes UTF-8 without a branch on what was typed, and on every
+  system the repeated phrase is compared with the first in constant time.
 - The release workflow attaches the book to every release as `sillydes-X.Y.Z-book.pdf`: the file
   `doc/SillyDES.pdf` of the tagged commit, with its SHA-256 in `SHA256SUMS` and an attestation of its
   build provenance. It stops when the PDF title or the title page of the book does not name the
   version of the tag. [SECURITY.md](SECURITY.md) says how to check the file.
+
+### Added
+
+- `test/text_reference.cpp`, the normaliser written the plain way, as the oracle of the tests: the
+  unit tests and `check_unicode` compare what the normaliser of the program gives with it, for the
+  conformance file of Unicode, for every code point and for random strings and lines.
+- Constant-time checks of the canonical form of a phrase and of the UTF-8 of a console line: Valgrind
+  with a secret phrase, the timing test, and a rule of the branch report that the normaliser holds no
+  division instruction. The `constant-time` workflow also runs on changes to `src/text.*` and
+  `src/unicode_tables.h`.
+- The residue scan of the exited process looks for the forms that the normalisation holds a phrase
+  in, next to its bytes, with a phrase of 1000 characters.
 
 ## [5.3.2] - 2026-12-05
 

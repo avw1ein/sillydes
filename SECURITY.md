@@ -68,16 +68,20 @@ around AES-128 is SillyDES's own.
   blocks hibernation while it exists; `requirelock` on the command line, or `SILLYDES_REQUIRE_LOCK=1`, makes the program stop (error 15)
   when it cannot lock the table.
 - **Timing and cache observation on a shared machine.** The DES layers, the AES-128 layers (the
-  bitsliced code and the AES instructions of the CPU), the MAC compare and the key file decoding
-  are free of secret-dependent branches and addresses (checked with Valgrind, a
-  disassembly report and a timing test; measured, not proved). Argon2id reads memory at
-  data-dependent addresses in its second half, by design (RFC 9106), and the normalisation of a
-  phrase outside ASCII is not constant-time either. A local observer on the same machine could use
-  both to test phrase guesses offline. Argon2i addresses memory independently of the phrase, and it
+  bitsliced code and the AES instructions of the CPU), the MAC compare, the key file decoding and
+  the canonical form of a phrase (the UTF-8 check, the Unicode normalisation, the count of its
+  characters) are free of secret-dependent branches and addresses (checked with Valgrind, a
+  disassembly report and a timing test; measured, not proved). Of a phrase such an observer can
+  learn the length of the line it was typed as, the length of its canonical form and whether it was
+  refused, and nothing about its characters. Argon2id reads memory at
+  data-dependent addresses in its second half, by design (RFC 9106). A local observer on the same
+  machine could use that to test phrase guesses offline. Argon2i addresses memory independently of
+  the phrase, and it
   is what the program derives the keys of a phrase with unless `argon2id` on the command line or
   `SILLYDES_ARGON2ID=1` asks for Argon2id. If other, untrusted code runs on the processor you encrypt
-  on (a shared server, a virtual machine on shared hardware, a CI runner), encrypt without those
-  and with an ASCII phrase. Argon2i takes about four times as long as Argon2id, and it is no
+  on (a shared server, a virtual machine on shared hardware, a CI runner), encrypt without those.
+  What the terminal, the console and the keyboard driver do with a phrase while it is typed is
+  outside the program. Argon2i takes about four times as long as Argon2id, and it is no
   defence against a host that can read the process's memory. Opening a file needs no option: its
   header says which of the two derivations made its keys, and the program runs that one. It runs no
   other: a header that asks for less memory, or for other passes or lanes than encryption writes,
@@ -116,6 +120,8 @@ Named, because a test machine cannot show them (details in [TESTING.md](TESTING.
   temporary file is gone when the program is ended while it writes;
 - that the program stops with error 10 when the echo of a terminal cannot be switched off: the terminals of the
   tests never refuse it;
+- what MSVC and Apple clang make of the code that brings a phrase into its canonical form: Valgrind, which
+  sees every branch, runs on Linux only, and on Windows and macOS a timing test is the only check;
 - that BTI is enforced on Linux arm64: the marker is in the file, whether the kernel maps it `PROT_BTI` is not observed;
 - the data-independent timing mode on Windows on arm64: it is switched on by trying the instruction (Windows reports no
   feature bit) and the runner's CPU, which has it, shows the bit set; a Windows arm64 CPU without the feature has not been

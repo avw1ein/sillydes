@@ -42,6 +42,8 @@ inline uint32_t lt(uint32_t a, uint32_t b) { return (uint32_t)(((uint64_t)a - (u
 inline uint32_t eq(uint32_t a, uint32_t b) { uint32_t x = a ^ b; return 1u ^ ((x | (0u - x)) >> 31); }
 // All ones for 1 and zero for 0. The barrier keeps the compiler from making a branch of the choice.
 inline uint32_t mask(uint32_t bit) { return 0u - value_barrier(bit); }
+// Counting is done by subtracting a mask (all ones is minus one), not by adding one bit of it: a
+// mask narrowed to a bit tells the compiler that it is a truth value, which it may branch on.
 // a where the mask is set, b where it is not.
 inline uint32_t sel(uint32_t m, uint32_t a, uint32_t b) { return b ^ ((a ^ b) & m); }
 // The mask is widened by a shift: narrowed to one bit first, it tells the compiler that this is a
@@ -176,7 +178,7 @@ void fold(const uint32_t *slot, size_t n, size_t stride, bool drop_ignorable, Ce
     uint32_t c = (uint32_t)cell[i];
     c = sel(drop & ignorable(c), NONE, c);
     const uint32_t have = mask(1u ^ eq(c, NONE)), cls = combining_class(c);
-    starters += eq(cls, 0) & have;
+    starters -= mask(eq(cls, 0)) & have;
     const uint64_t key = (uint64_t)starters << STARTER_SHIFT | (uint64_t)cls << CLASS_SHIFT | (uint64_t)i << PLACE_SHIFT | (c & CP_MASK);
     cell[i] = sel64(have, key, NO_CELL);
   }
@@ -218,14 +220,12 @@ void encode(uint32_t c, uint32_t valid, uint32_t place, uint32_t *cell)
   const uint32_t one = mask(lt(c, 0x80)), two = mask(lt(c, 0x800)) & ~one, three = mask(lt(c, 0x10000)) & ~one & ~two;
   const uint32_t four = ~(one | two | three);
   const uint32_t tail = 0x80 | (c & 0x3F), tail2 = 0x80 | ((c >> 6) & 0x3F), tail3 = 0x80 | ((c >> 12) & 0x3F);
-  const uint32_t byte[4] = {
-    sel(one, c, sel(two, 0xC0 | (c >> 6), sel(three, 0xE0 | (c >> 12), 0xF0 | ((c >> 18) & 0x07)))),
-    sel(two, tail, sel(three, tail2, tail3)),
-    sel(three, tail, tail2),
-    tail
-  };
-  const uint32_t have[4] = { valid, valid & ~one, valid & (three | four), valid & four };
-  for (uint32_t j = 0; j < 4; j++) cell[j] = sel(have[j], (place * 4 + j) << 8 | (byte[j] & 0xFF), NONE);
+  const uint32_t first = sel(one, c, sel(two, 0xC0 | (c >> 6), sel(three, 0xE0 | (c >> 12), 0xF0 | ((c >> 18) & 0x07))));
+  const uint32_t at = place * 4 << 8;
+  cell[0] = sel(valid, at | (first & 0xFF), NONE);
+  cell[1] = sel(valid & ~one, (at + (1u << 8)) | sel(two, tail, sel(three, tail2, tail3)), NONE);
+  cell[2] = sel(valid & (three | four), (at + (2u << 8)) | sel(three, tail, tail2), NONE);
+  cell[3] = sel(valid & four, (at + (3u << 8)) | tail, NONE);
 }
 
 // Sorts the byte cells, so that the bytes stand together in their order, and gives them out as
@@ -236,7 +236,7 @@ uint32_t gather(CodePoints &cell, SecretBuf &out)
   out.resize(cell.size());
   uint32_t len = 0;
   for (size_t i = 0; i < cell.size(); i++) {
-    len += 1u ^ eq(cell[i], NONE);
+    len -= mask(1u ^ eq(cell[i], NONE));
     out[i] = (uint8_t)cell[i];
   }
   return len;
@@ -268,8 +268,8 @@ void normalize(CodePoints &cp, bool drop_ignorable)
   Cells cell;
   fold(cp.data(), cp.size(), LONGEST, drop_ignorable, cell);
   merge_exchange(cell.data(), cell.size());
-  size_t count = 0;
-  for (uint64_t k : cell) count += 1u ^ (uint32_t)(k >> 63);
+  uint32_t count = 0;
+  for (uint64_t k : cell) count -= mask(1u ^ (uint32_t)(k >> 63));
   cp.resize(count);
   for (size_t i = 0; i < count; i++) cp[i] = (uint32_t)cell[i] & CP_MASK;
 }
@@ -320,8 +320,8 @@ void phrase_scan(const uint8_t *p, size_t n, SecretBuf &out, PhraseScan &r)
     const uint32_t none = mask(eq(byte[i], NONE)), space = mask(eq(byte[i] & 0xFF, ' ')) & ~none;
     const uint32_t have = ~none & ~(trailing & space);
     trailing &= none | space;
-    len += have & 1u;
-    points += have & (1u ^ eq(byte[i] & 0xC0, 0x80));
+    len -= have;
+    points -= have & mask(1u ^ eq(byte[i] & 0xC0, 0x80));
   }
   r.not_utf8 = bad & 1u;
   r.control = control & 1u;
@@ -343,8 +343,10 @@ PhraseFault canonical_phrase(SecretBuf &s)
   if (r.not_utf8) return PHRASE_NOT_UTF8;
   if (r.control) return PHRASE_CONTROL;
   if (r.too_long) return PHRASE_LONG;
-  out.resize(r.len);
-  s.swap(out);
+  // The phrase gets a buffer of its own size: the one of the reader and the one of the scan, which
+  // are larger and locked, are released (and wiped) here and not when the keys have been derived.
+  SecretBuf form(out.begin(), out.begin() + (ptrdiff_t)r.len);
+  s.swap(form);
   return r.too_short ? PHRASE_SHORT : PHRASE_OK;
 }
 

@@ -452,7 +452,7 @@ The choices behind the tweak (the same secret mask on both sides, independent ma
 | Key material | 32 bytes | 64 bytes, plus a 64-byte MAC key derived from it |
 | Birthday limit on observed data | $2^{64}$ blocks, in practice kept well below | $2^{1024}$ blocks, and the tweak masks even that leak (section 8) |
 | Hash used | SHA-256 in HMAC | HMAC-SHA-512 for the tag, the whitening and the tweak; BLAKE2b only inside Argon2 |
-| Side channels | AES-NI is constant-time | bitsliced DES with no key- or data-dependent memory access or branch; Argon2id in phrase mode is data-dependent after its first half pass, Argon2i is not (section 8) |
+| Side channels | AES-NI is constant-time | bitsliced DES with no key- or data-dependent memory access or branch; a phrase is brought into its canonical form in constant time; Argon2id in phrase mode is data-dependent after its first half pass, Argon2i is not (section 8) |
 | Hardware support | AES-NI | none |
 | Review | standardised ([FIPS 197](ANALYSIS-COMMON.md#ref-fips-197)), decades of analysis | custom, unreviewed, estimates only |
 
@@ -688,10 +688,14 @@ The rows marked *tools* were run with three programs in [tools/](tools/): [core_
 | Normalisation against the conformance file of [Unicode 18.0.0](ANALYSIS-COMMON.md#ref-unicode) (the CMake target `check_unicode`): 20171 cases, each from all five columns; the 1094910 code points the file does not list | NFKC column reproduced; unchanged |
 | Phrase folding on the same file and on every single code point: the five columns of a line fold to one result, no ignorable code point is left, a second pass changes nothing | pass |
 | Normalisation and folding of 200000 random strings (combining marks, decomposable, Hangul, ignorable and other characters assigned in Unicode 16.0.0) against Python's `unicodedata` | equal |
+| The normaliser of the program, which works in constant time, against the plain one of the tests ([text_reference.cpp](test/text_reference.cpp)) in `check_unicode`: every result of the two rows on the conformance file, the canonical form of two phrases for every line of the file, 20000 random strings of code points and 20000 random lines with wrong bytes, cuts and control characters; the same with 300000 random strings and 300000 random lines | 3762287 results, all equal; 4602287 results, all equal; every phrase that can be used is the same when its canonical form is taken again |
+| A phrase of 1000 characters, half of them of four bytes; of 1001 characters; a line of 16000 bytes and one of 16001; what follows a line of 100000 bytes | round trip; error 10 before the key derivation, for encryption and for decryption; accepted and error 10; not taken for the phrase |
+| The canonical form of a phrase on an Intel Core Ultra 7 265, Linux: a line of 100 bytes, of 1000 bytes and the longest line, 16000 bytes | 1.8 ms, 15 ms and 0.24 s, the same for ASCII and for characters of three bytes; 172 bytes of memory for every byte of the line |
+| The residue search for the forms that the normalisation holds a phrase in (code points in the slots of their bytes, the cells of the two sorts, the cells of the bytes), after encryption, decryption and a failed authentication | nothing found; a copy of the sources that keeps a plain heap copy of each form is caught, with each of the five marks, and with the mark of the non-ASCII phrase in both ways of typing it |
 | The committed Unicode tables against the generator's output from the data files of 18.0.0 (checked by SHA-256); SHA-512 of the tables, unit test | identical; pass |
 | One key file with LF, CR LF and CR line endings, with a byte order mark and as UTF-16 in both byte orders; e-mail text in the same variants and inside a mail message | same keys; decodes |
 | The non-ASCII phrase typed another way (decomposed accents, no-break space, ohm and micro signs, full-width and half-width forms, zero width space, soft hyphen, trailing ideographic space, byte order mark, CR LF) | same keys, file decrypts |
-| Phrase in Latin-1, in UTF-16, with a tab, with an arrow-key sequence, of nine characters in 27 bytes; under a 1.5 GB address-space limit | error 10, no output, no key derivation |
+| Phrase in Latin-1, in UTF-16, with a tab, with an arrow-key sequence, of nine characters in 27 bytes, of 1001 characters; under a 1.5 GB address-space limit | error 10, no output, no key derivation |
 | Data with CR, LF, 0x1A and NUL bytes, both modes; file names outside ASCII | byte-exact; pass |
 | Phrase canonical form, e-mail decoder and key file parser on 420000 random and damaged inputs under ASan and UBSan | no finding; every accepted phrase is stable under a second pass |
 | The same build and test suite on Linux (x86-64, arm64; gcc, clang), macOS (arm64, Intel, one slice and universal), Windows (MSVC x64 and arm64, MinGW-w64), and with AddressSanitizer and UndefinedBehaviorSanitizer on Linux and macOS | pass on every push (GitHub runners) |

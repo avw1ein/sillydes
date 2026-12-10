@@ -1768,6 +1768,9 @@ int main()
     for (const auto &c : cases) {
       const PhraseFault f = canon(c.in, out);
       if (f != c.want || (f == PHRASE_OK && out.size() != c.bytes)) { printf("FAIL: the longest phrase: %s\n", c.name); fails++; }
+      // The reference has no limit: what it makes of a phrase that can be used is the same bytes.
+      SecretBuf plain(c.in.begin(), c.in.end());
+      if (f == PHRASE_OK && (reference::canonical_phrase(plain) != PHRASE_OK || std::string(plain.begin(), plain.end()) != out)) { printf("FAIL: the longest phrase differs from the reference: %s\n", c.name); fails++; }
     }
   }
 

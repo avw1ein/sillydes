@@ -16,7 +16,8 @@
 //   - the normaliser of the program, which works in constant time, gives what the plain one in
 //     test/text_reference.cpp gives: in every call above, for the canonical form of a phrase made of
 //     the first and the third column of every line, and for N random strings of code points and N
-//     random lines with wrong bytes, cuts and control characters (N is 20000 unless it is given).
+//     random lines with wrong bytes, cuts and control characters (N is 20000 unless it is given);
+//   - the canonical form of a phrase that can be used is the same when it is taken a second time.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -73,6 +74,10 @@ void check_phrase(const std::string &line, const Seq &shown)
   const PhraseFault f = canonical_phrase(got), w = reference::canonical_phrase(want);
   compared++;
   if (f != w || (f == PHRASE_OK && got != want)) fail("the canonical form of a phrase differs from the reference", shown);
+  if (f == PHRASE_OK) {
+    SecretBuf again = got;
+    if (canonical_phrase(again) != PHRASE_OK || again != got) fail("the canonical form of a phrase changes when it is taken again", shown);
+  }
 }
 
 uint64_t random_state = 0x5EED5EED5EED5EEDull;

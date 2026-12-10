@@ -195,6 +195,13 @@ gh run download <id> --dir <directory outside the working tree>               # 
   make-release skill and on the owner's explicit decision. Never run `regenerate_unicode`, regenerate a
   fixture (`hello.sdes`, `test/format-5.2.0/`, `test/format-5.3.0/`) or update a stored known answer to
   make a test pass.
+- **`src/text.cpp` (the canonical form of a phrase, the UTF-8 of a console line):** constant-time code,
+  with the rules of STRUCTURE.md section 10. What a compiler makes of a mask differs with the compiler and
+  the optimisation level, so run `ctest -L constant-time` with `g++` and `clang++` at
+  `-DSILLYDES_OPT_LEVEL=0`, `2` and `3` before the hand-off, and `check_unicode`, which compares every
+  result with the plain normaliser in `test/text_reference.cpp`. That file is the oracle: it is not
+  edited to make a test pass. The `constant-time` and `unicode` workflows start on a change to
+  `src/text.*`; arm64, macOS and MSVC are seen on a runner only (TESTING.md section 5).
 - **`src/aes.cpp`, `src/aes_x86.cpp`, `src/aes_arm.cpp`, `cpu_has_aes()`, the AES part of `CMakeLists.txt`:**
   the portable code and the AES instructions must give the same bytes on every system (`primitives`
   compares them, and logs which one the program uses). The compiler flag for the instructions stays on

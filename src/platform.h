@@ -104,8 +104,10 @@ void write_message(MessageStream stream, const std::string &text);
 bool stdin_is_terminal();
 // Writes the prompt to the error stream and reads one line from standard input, without echo on a
 // terminal. The bytes are returned as they came, without the LF: they are checked and normalised by
-// canonical_phrase, which also removes a CR. False at the end of input before any byte, and when the
-// echo of a terminal cannot be switched off.
+// canonical_phrase, which also removes a CR. Of a line that is longer than a phrase may be, the first
+// PHRASE_LINE_MAX + 2 bytes are returned and the rest is read and dropped; canonical_phrase refuses
+// it. False at the end of input before any byte, and when the echo of a terminal cannot be switched
+// off.
 bool read_secret_line(const char *prompt, SecretBuf &line);
 
 #ifdef _WIN32

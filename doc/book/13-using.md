@@ -73,7 +73,7 @@ The program ends with one of seventeen levels: 0 when all went well, and 1 to 16
 | 7 | Not enough memory; phrase mode needs 2 GiB free (see below). |
 | 8 | Can't find beginning of code. |
 | 9 | Duplicate argument on command line; also `aes` together with `des`, `argon2i` together with `argon2id`, and `phrase` together with `key=`. |
-| 10 | Argument missing on command line (also `argon2i` or `argon2id` when encrypting with `key=`, where there is no phrase, and `allowweak` when encrypting without `des` or `SILLYDES_DES=1`, where there are no DES keys), or no usable phrase (too short, not valid UTF-8, or with a control character; also when the input ends before a phrase was typed, and when the echo of the terminal cannot be switched off). |
+| 10 | Argument missing on command line (also `argon2i` or `argon2id` when encrypting with `key=`, where there is no phrase, and `allowweak` when encrypting without `des` or `SILLYDES_DES=1`, where there are no DES keys), or no usable phrase (too short, too long, not valid UTF-8, or with a control character; also when the input ends before a phrase was typed, and when the echo of the terminal cannot be switched off). |
 | 11 | Can't find end of code. |
 | 12 | CRC error, e-mail style only. |
 | 13 | Authentication failed: wrong key, or data damaged or altered, or not a file of format 5.2.0 or 5.3.0; also a file whose header asks for another phrase derivation than the two that encryption writes; in e-mail style also when the lines around the code name one format and the code is of the other. |

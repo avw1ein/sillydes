@@ -455,7 +455,7 @@ The comparison is made in three steps: what is compared, the parameters of the t
 | Key material | 32 bytes | 64 bytes, from which seven AES keys, a mask key and a MAC key are derived for every file |
 | Birthday limit on observed data | $2^{64}$ blocks, in practice kept well below | $2^{256}$ blocks, and the tweak masks even that leak (@sec:a53-8) |
 | Hash used | SHA-256 in HMAC | HMAC-SHA-512 for the keys, the tag, the whitening and the tweak; BLAKE2b only inside Argon2 |
-| Side channels | AES-NI is constant-time | the same instructions where the CPU has them, and else bitsliced AES with no key- or data-dependent memory access or branch; Argon2i for a phrase addresses its memory independently of the phrase, Argon2id does not ([@sec:a53-8; @sec:ac-8]) |
+| Side channels | AES-NI is constant-time | the same instructions where the CPU has them, and else bitsliced AES with no key- or data-dependent memory access or branch; a phrase is brought into its canonical form in constant time; Argon2i for a phrase addresses its memory independently of the phrase, Argon2id does not ([@sec:a53-8; @sec:ac-8]) |
 | Hardware support | AES-NI | AES-NI and the ARMv8 Cryptography Extensions for the layers; none for SHA-512, which takes most of the time |
 | Review | standardised ([FIPS 197](#ref-fips-197)), decades of analysis | AES-128 as standardised; the construction around it custom, unreviewed, estimates only |
 
@@ -738,6 +738,8 @@ The rows marked *tools* were run with the programs of @sec:a53-14-1. The row on 
 | Bit flip, truncation, a file of the other format under the tag of this one, wrong key, wrong phrase | error 13 |
 | The residue search after decryption of a file of this format (the phrase, the key text, the key bytes, the plaintext and the keys derived for the container) | nothing found; a copy of the sources with a deliberate heap copy of the cipher and the key material is caught, with the portable code and with the AES instructions |
 | The `constant-time` workflow with the key derivation, the cipher, the quarter shuffle and AES-128 of this format (Valgrind with gcc and clang at -O0, -O2 and -O3 on x86-64 and arm64; the timing test) | pass |
+| The canonical form of a phrase, which the two formats share: the conformance file of Unicode, Python's `unicodedata`, the plain normaliser of the tests, the longest phrase, time and memory, and the residue search for the forms that the normalisation holds a phrase in | the rows of @sec:a52-14 |
+| The `constant-time` workflow with the canonical form of a phrase and the UTF-8 of a line of a Windows console, the phrase secret (Valgrind with gcc and clang at -O0, -O2 and -O3 on x86-64 and arm64; the timing test on Linux, macOS and Windows; no division instruction in the normaliser) | pass |
 | The same build and test suite on Linux (x86-64, arm64; gcc, clang), macOS (arm64, Intel, one slice and universal), Windows (MSVC x64 and arm64, MinGW-w64), and with AddressSanitizer and UndefinedBehaviorSanitizer on Linux and macOS | pass on every push (GitHub runners) |
 | Files of both formats made by each of seven builds and opened by each of the seven; big endian: the unit tests and the files of an s390x build under QEMU, opened on x86-64 and the other way round | all open |
 | 1 MiB file, key file | 0.03 s encrypt, 0.03 s decrypt |

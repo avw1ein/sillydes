@@ -45,7 +45,7 @@ The platform layer is `src/platform.h` with `platform_posix.cpp` and `platform_w
 | `secret_map` | `memfd_secret` (5.14 and later) when `RLIMIT_MEMLOCK` or `CAP_IPC_LOCK` allows the size; a SIGBUS handler around the first touch of every page; null otherwise | null (no such mapping) | null |
 | `lock_required`, `argon2i_requested`, `argon2id_requested`, `des_requested`, `weak_keys_allowed` | `getenv` of `SILLYDES_REQUIRE_LOCK`, `SILLYDES_ARGON2I`, `SILLYDES_ARGON2ID`, `SILLYDES_DES`, `SILLYDES_ALLOW_WEAK`; true for exactly `1` | the same | `GetEnvironmentVariableW`, true for exactly `1` |
 | `lock_stack`, `scrub_stack` | `alloca` window of 256 KiB (halved under a small limit) | the same | `_alloca`, the same window |
-| `read_secret_line` | `termios` without echo (restored by a destructor, and by a handler for SIGINT, SIGTERM, SIGHUP, SIGQUIT and SIGTSTP that also flushes the typed input; echo goes off again after SIGCONT; a signal that is ignored or caught already is left alone), `read(2)` to LF or end of input; nothing is read when the echo cannot be switched off | the same | console: no echo (nothing is read when `SetConsoleMode` refuses), `ReadConsoleW` into a locked, wiped buffer, strict UTF-16 to UTF-8 (an unpaired surrogate is refused), a line that starts with Ctrl+Z is the end of the input; pipe or file: `ReadFile`, bytes as they are |
+| `read_secret_line` | `termios` without echo (restored by a destructor, and by a handler for SIGINT, SIGTERM, SIGHUP, SIGQUIT and SIGTSTP that also flushes the typed input; echo goes off again after SIGCONT; a signal that is ignored or caught already is left alone), `read(2)` to LF or end of input, of which 16002 bytes at most are kept; nothing is read when the echo cannot be switched off | the same | console: no echo (nothing is read when `SetConsoleMode` refuses), `ReadConsoleW` into a locked, wiped buffer of as many code units as bytes are kept, UTF-16 to UTF-8 by `utf16_to_utf8` (constant time; an unpaired surrogate is refused), a line that starts with Ctrl+Z is the end of the input; pipe or file: `ReadFile`, bytes as they are, 16002 at most kept |
 | Arguments | the bytes | the bytes | `wmain` (MinGW: `-municode`), converted to UTF-8; an unpaired surrogate is error 4. Not `CommandLineToArgvW`, which pulls in shell32 |
 | `write_message` | bytes to stdout and stderr | the same | `WriteConsoleW` when the handle is a console, UTF-8 bytes when redirected |
 
@@ -216,7 +216,9 @@ the data-independent timing mode (DIT) is switched on once in `harden_process` (
 The DES layers are bitsliced, with no
 secret-dependent address or branch. So are the AES layers in the portable code, key expansion included: the
 S-box and its inverse are circuits, and the quarter shuffle moves bytes between fixed places. The code for
-the AES instructions of the CPU has no table and no branch on key or data to begin with. Argon2i addresses
-its memory independently of the phrase; Argon2id and the normalisation of a phrase outside ASCII are not
+the AES instructions of the CPU has no table and no branch on key or data to begin with. The canonical form of a phrase is made with full
+scans of the Unicode tables, masks and a sort whose comparisons are fixed (@sec:st-7-1), and so is the UTF-8 of a
+line of a Windows console. Argon2i addresses
+its memory independently of the phrase; Argon2id is not
 constant-time, by design (@sec:ac-8). Verified for both formats with
 Valgrind, a branch report and a timing test (@sec:te-5): measured, not proved.
