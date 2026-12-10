@@ -11,6 +11,11 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.3] - 2026-12-10
+
+**File format: unchanged (5.2.0 and 5.3.0).** The canonical form of a phrase is the
+bytes that 5.3.2 makes of it, from the same Unicode tables, so a phrase gives the same keys.
+
 ### Changed
 
 - **The canonical form of a phrase is computed in constant time.** No branch, no memory address and
@@ -631,7 +636,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.2...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.3...HEAD
+[5.3.3]: https://github.com/avw1ein/sillydes/compare/v5.3.2...v5.3.3
 [5.3.2]: https://github.com/avw1ein/sillydes/compare/v5.3.1...v5.3.2
 [5.3.1]: https://github.com/avw1ein/sillydes/compare/v5.3.0...v5.3.1
 [5.3.0]: https://github.com/avw1ein/sillydes/compare/v5.2.7...v5.3.0

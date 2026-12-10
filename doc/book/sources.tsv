@@ -154,10 +154,11 @@ cl-5-3-1-security	b74131e780cc6158	sec:cl-5-3-1	33edc71
 cl-5-3-1-tests	329e6f9f508ea84f	sec:cl-5-3-1	33edc71
 cl-5-3-2	61a4ce9e81bcf228	sec:cl-5-3-2	bbce3ba
 cl-5-3-2-documentation	d4a28dce943c92d3	sec:cl-5-3-2	6a96030
+cl-5-3-3	a728826d36da1520	sec:cl-5-3-3	563c327
+cl-5-3-3-added	2e99790d1fe69845	sec:cl-5-3-3	563c327
+cl-5-3-3-changed	263867b73c539b95	sec:cl-5-3-3	563c327
 cl-lead	f503e4c92b264768	ch:release-history	33edc71
 cl-unreleased	29e1e26b7452b063	sec:cl-unreleased	33edc71
-cl-unreleased-added	2e99790d1fe69845	sec:cl-unreleased	8a73a55
-cl-unreleased-changed	263867b73c539b95	sec:cl-unreleased	8a73a55
 rd-1	cae2399240cb254d	sec:rd-1	33edc71
 rd-1-first-run	d706b5aae8228ca0	sec:rd-1-first-run	33edc71
 rd-1-get-the-program	10abbaf693a40dd1	sec:rd-1-get-the-program	bbce3ba

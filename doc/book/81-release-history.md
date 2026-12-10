@@ -20,7 +20,12 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
-This section holds what has been added after the last release and is in no release yet.
+Nothing has been added after release 5.3.3.
+
+## Version 5.3.3 (2026-12-10) {#sec:cl-5-3-3}
+
+**File format: unchanged (5.2.0 and 5.3.0).** The canonical form of a phrase is the bytes that 5.3.2
+makes of it, from the same Unicode tables, so a phrase gives the same keys.
 
 ### Changed {-}
 

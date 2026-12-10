@@ -1,4 +1,4 @@
-# SillyDES 5.3.2: software structure and flow
+# SillyDES 5.3.3: software structure and flow
 
 This document describes how the program is built and how data moves through it. For the cryptographic reasoning see [ANALYSIS.md](ANALYSIS.md) (format 5.3.0), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) (format 5.2.0) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) (what holds for both formats); for usage see [README.md](README.md); for diagrams of one block passing through the cipher see [VISUALIZATION.md](VISUALIZATION.md) (format 5.3.0) and [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) (format 5.2.0); for the tests, the CI and what they cannot show see [TESTING.md](TESTING.md); for the threat model and how to report a problem see [SECURITY.md](SECURITY.md).
 

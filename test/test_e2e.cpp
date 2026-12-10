@@ -625,7 +625,7 @@ void formats()
   // The usage text names the release, every word and every variable.
   r = sd({});
   need(r.code == 3, "the usage text came with exit code " + str(r.code));
-  for (const char *word : { "SillyDES 5.3.2", "Usage:", "[aes|des]", "[argon2i|argon2id]", "[requirelock]", "[allowweak]", "SILLYDES_DES=1", "SILLYDES_ARGON2I=1",
+  for (const char *word : { "SillyDES 5.3.3", "Usage:", "[aes|des]", "[argon2i|argon2id]", "[requirelock]", "[allowweak]", "SILLYDES_DES=1", "SILLYDES_ARGON2I=1",
                             "SILLYDES_ARGON2ID=1", "SILLYDES_ALLOW_WEAK=1", "5.2.0", "or the variable: aes." })
     need(r.out.find(word) != std::string::npos, std::string("the usage text does not have ") + word + ": " + r.out);
   passed("the usage text names the release, the words, the variables and the format that is written when nothing asks");
