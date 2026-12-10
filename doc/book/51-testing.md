@@ -430,6 +430,11 @@ Facts about the runners:
   minutes in two runs). The macOS arm64 jobs wait for one another when the pool is short, and the macOS
   Intel runner is the slowest in the interop step. The runners are free; the turns of a model that
   watches them are not, which is why the watching is the monitor's.
+- **A workflow refreshes the package lists before it installs a package.** The lists in a runner image
+  are those of the day the image was made, and `apt-get install` of a package that the archive has
+  replaced since then ends in `404 Not Found`: ten of the twelve `valgrind` jobs of one run stopped
+  there, on `libc6-dbg`, before anything was built. `constant-time` runs `sudo apt-get update` first,
+  as the job `big-endian` of `build` does for its cross compiler.
 - A run that a push starts can appear minutes after the push (five and a half minutes on 2026-12-02).
   A run started by hand in that time is a second run of the 23 jobs, seven of them on macOS, in the
   same queue: one run for one workflow and one commit.

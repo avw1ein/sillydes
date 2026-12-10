@@ -66,7 +66,9 @@ jobs:
       CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get install -y --no-install-recommends valgrind
+      # The package lists of a runner image are as old as the image: without the update the archive
+      # answers 404 for a package that it has replaced since.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
       - run: cmake -S . -B build -DSILLYDES_WERROR=ON -DSILLYDES_OPT_LEVEL=${{ matrix.opt }}
       - run: cmake --build build
       - run: ctest --test-dir build -L constant-time --output-on-failure -V
