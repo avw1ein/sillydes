@@ -196,7 +196,7 @@ jobs:
       - run: cmake --build --preset ci
       - run: ctest --preset ci
 
-  # The native arm64 runner: the whole suite, with PAC and BTI in the binary and DIT switched on where
+  # The native arm64 runner: the whole suite, with PAC and BTI landing pads in the code and DIT switched on where
   # the CPU has it (STRUCTURE.md section 12).
   linux-arm64:
     runs-on: ubuntu-24.04-arm

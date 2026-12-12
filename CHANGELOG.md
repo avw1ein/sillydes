@@ -11,6 +11,23 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.4] - 2026-12-12
+
+**File format: unchanged (5.2.0 and 5.3.0).**
+
+### Fixed
+
+- **The Linux arm64 release binary starts on CPUs with BTI** (ARMv8.5 and later, such as Graviton 3 and 4
+  and Neoverse N2, V1 and V2). In 5.2.3 to 5.3.3 the arm64 build linked with `-z force-bti`, which marked
+  the static binary as protected by BTI although the static C library of the release runner (Ubuntu 22.04)
+  has no BTI, so that such a CPU stopped it at startup with an illegal instruction; the build links without
+  it. The linker sets the BTI marker where every part of the program has BTI, and the `hardening` test
+  requires the marker exactly when a probe program linked by the same toolchain gets it. The arm64 release
+  binary has PAC and BTI landing pads in its own code and no BTI marker; the other four binaries are
+  unchanged.
+- The release procedure runs the arm64 binary of the dry run under `qemu-aarch64 -cpu max`, which enforces
+  BTI as such a CPU does.
+
 ## [5.3.3] - 2026-12-10
 
 **File format: unchanged (5.2.0 and 5.3.0).** The canonical form of a phrase is the
@@ -636,7 +653,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.3...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.4...HEAD
+[5.3.4]: https://github.com/avw1ein/sillydes/compare/v5.3.3...v5.3.4
 [5.3.3]: https://github.com/avw1ein/sillydes/compare/v5.3.2...v5.3.3
 [5.3.2]: https://github.com/avw1ein/sillydes/compare/v5.3.1...v5.3.2
 [5.3.1]: https://github.com/avw1ein/sillydes/compare/v5.3.0...v5.3.1

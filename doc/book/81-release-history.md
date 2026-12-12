@@ -20,7 +20,24 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
-Nothing has been added after release 5.3.3.
+Nothing has been added after release 5.3.4.
+
+## Version 5.3.4 (2026-12-12) {#sec:cl-5-3-4}
+
+**File format: unchanged (5.2.0 and 5.3.0).**
+
+### Fixed {-}
+
+- **The Linux arm64 release binary starts on CPUs with BTI** (ARMv8.5 and later, such as Graviton 3 and 4
+  and Neoverse N2, V1 and V2). In 5.2.3 to 5.3.3 the arm64 build linked with `-z force-bti`, which marked
+  the static binary as protected by BTI although the static C library of the release runner (Ubuntu 22.04)
+  has no BTI, so that such a CPU stopped it at startup with an illegal instruction; the build links without
+  it. The linker sets the BTI marker where every part of the program has BTI, and the `hardening` test
+  requires the marker exactly when a probe program linked by the same toolchain gets it
+  (@sec:st-11-3). The arm64 release binary has PAC and BTI landing pads in its own code and no BTI
+  marker; the other four binaries are unchanged.
+- The release procedure runs the arm64 binary of the dry run under `qemu-aarch64 -cpu max`, which
+  enforces BTI as such a CPU does (@sec:st-10).
 
 ## Version 5.3.3 (2026-12-10) {#sec:cl-5-3-3}
 

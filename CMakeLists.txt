@@ -314,7 +314,7 @@ if(SILLYDES_BUILD_TESTS)
     add_test(NAME hardening
       COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:sillydes> -DCOMPILER_ID=${CMAKE_CXX_COMPILER_ID}
               "-DARCHS=${CMAKE_OSX_ARCHITECTURES}" -DSIGNED=${SILLYDES_CODESIGN} -DSTATIC=${SILLYDES_STATIC}
-              -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_hardening.cmake)
+              -DBTI=${SILLYDES_BTI} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_hardening.cmake)
   endif()
   # End-to-end tests: the real binary, on every OS the same way.
   add_executable(test_e2e test/test_e2e.cpp ${SILLYDES_TEST_OS_SOURCE})

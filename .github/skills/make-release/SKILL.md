@@ -202,8 +202,16 @@ expect and a time budget of 90 minutes:
 Push main (git push origin main) and watch the build run of the commit. When every job of build has
 succeeded, start the release workflow on main as a dry run (gh workflow run release.yml --ref main),
 watch it, and download its artifacts to a directory outside the working tree; report the names and
-SHA-256 sums of the files in it. If build fails, do not start the dry run: report and end.
+SHA-256 sums of the files in it, and the result of decrypting hello.sdes with the arm64 binary under
+QEMU on a CPU with BTI:
+  chmod +x <dir>/*/sillydes-*-linux-arm64
+  qemu-aarch64 -cpu max <arm64 binary> act=dm in=hello.sdes out=<dir>/a.txt key=sample.key; echo "exit $?"
+  head -c 40 <dir>/a.txt
+If build fails, do not start the dry run: report and end.
 ```
+
+The CPU of the arm64 runner may have no BTI, so a binary that a CPU with BTI stops at startup can pass
+every test there; `qemu-aarch64 -cpu max` enforces BTI. `hello.sdes` is in the e-mail style, hence `act=dm`.
 
 CI runs on `ubuntu-latest`, which can differ from a developer machine (compiler, CPU, kernel limits).
 If a failure in the report does not reproduce locally, read the tail of the failed job in the report
@@ -229,6 +237,7 @@ The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git pus
 watch the release run of the tag. When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md for vX.Y.Z and report their output: the release URL, the names of
 the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, the
+decryption of hello.sdes by the arm64 binary under qemu-aarch64 -cpu max, the
 three hashes of the book, and the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
 tail of its log, and do nothing else: delete no tag and no release.
 ```
@@ -257,6 +266,7 @@ d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes                                              # build provenance
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes --predicate-type https://cyclonedx.org/bom   # SBOM
 chmod +x "$d/sillydes-X.Y.Z-linux-x86_64" && "$d/sillydes-X.Y.Z-linux-x86_64" | head -1   # banner shows X.Y.Z
+chmod +x "$d/sillydes-X.Y.Z-linux-arm64" && qemu-aarch64 -cpu max "$d/sillydes-X.Y.Z-linux-arm64" act=dm in=hello.sdes out="$d/hello-arm64.txt" key=sample.key && head -c 7 "$d/hello-arm64.txt"   # Hello, on a CPU with BTI
 gh attestation verify "$d/sillydes-X.Y.Z-book.pdf" --repo avw1ein/sillydes                                                  # the book: build provenance
 pdfinfo "$d/sillydes-X.Y.Z-book.pdf" | grep '^Title'                                      # SillyDES X.Y.Z
 ```

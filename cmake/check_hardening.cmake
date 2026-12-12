@@ -11,8 +11,10 @@
 #                get-task-allow entitlement; a universal build holds the architectures asked for.
 #
 #   With -DSTATIC=ON the ELF must be a static PIE: no interpreter and no library it needs.
+#   On arm64 -DBTI=ON|OFF says whether the toolchain gives the BTI marker (SILLYDES_BTI of
+#   cmake/harden.cmake); the program must carry it exactly then.
 #
-#   cmake -DBINARY=<file> -DCOMPILER_ID=<id> [-DARCHS=<list>] [-DSIGNED=ON|OFF] [-DSTATIC=ON|OFF] -P check_hardening.cmake
+#   cmake -DBINARY=<file> -DCOMPILER_ID=<id> [-DARCHS=<list>] [-DSIGNED=ON|OFF] [-DSTATIC=ON|OFF] [-DBTI=ON|OFF] -P check_hardening.cmake
 
 function(fail what)
   message(FATAL_ERROR "${BINARY}: ${what}")
@@ -67,8 +69,11 @@ if(magic STREQUAL "7f454c46")
       fail("no IBT and SHSTK markers (-fcf-protection)")
     endif()
   elseif(header MATCHES "AArch64")
-    if(NOT notes MATCHES "BTI")
-      fail("no BTI GNU property note (-Wl,-z,force-bti)")
+    if(BTI AND NOT notes MATCHES "BTI")
+      fail("no BTI GNU property note, although this toolchain gives one (-mbranch-protection)")
+    endif()
+    if(NOT BTI AND notes MATCHES "BTI")
+      fail("a BTI GNU property note, although the C library of this toolchain has no BTI: a CPU with BTI stops the program (-z force-bti?)")
     endif()
     find_program(OBJDUMP objdump)
     if(NOT OBJDUMP)

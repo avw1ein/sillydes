@@ -122,7 +122,10 @@ Named, because a test machine cannot show them (details in [TESTING.md](TESTING.
   tests never refuse it;
 - what MSVC and Apple clang make of the code that brings a phrase into its canonical form: Valgrind, which
   sees every branch, runs on Linux only, and on Windows and macOS a timing test is the only check;
-- that BTI is enforced on Linux arm64: the marker is in the file, whether the kernel maps it `PROT_BTI` is not observed;
+- that BTI is enforced on Linux arm64 where the file carries the marker (QEMU enforces it, as an arm64 CPU with BTI
+  does; whether the kernel maps the program `PROT_BTI` is not observed). The marker is in the file when every part of
+  the program has BTI: in a build over a C library built for BTI, and not in the release binary, whose static C library
+  (that of Ubuntu 22.04) has none;
 - the data-independent timing mode on Windows on arm64: it is switched on by trying the instruction (Windows reports no
   feature bit) and the runner's CPU, which has it, shows the bit set; a Windows arm64 CPU without the feature has not been
   seen, where the program is meant to skip the mode silently;

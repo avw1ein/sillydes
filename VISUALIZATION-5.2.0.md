@@ -1,4 +1,4 @@
-# SillyDES 5.3.3 in pictures: one block of format 5.2.0, layer by layer
+# SillyDES 5.3.4 in pictures: one block of format 5.2.0, layer by layer
 
 SillyDES reads and writes two file formats. These are the pictures of format 5.2.0 (DES layers), which encryption writes when the word `des` or the variable `SILLYDES_DES=1` asks for it; [VISUALIZATION.md](VISUALIZATION.md) has the pictures of format 5.3.0 (AES-128 layers), with the same chapters, and in its section 10 a table of the two formats side by side.
 

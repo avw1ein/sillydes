@@ -118,8 +118,12 @@ can only be run on its runner.
 - A universal build is the preset `universal` (`arm64;x86_64`, deployment target 11.0); each runner type
   runs its own slice natively.
 
-**Linux.** The GNU property note carries the BTI marker only if every input has it, so arm64 links with
-`-z force-bti`, and the hardening check requires the marker in the note as well as `bti` and `paciasp` in the code.
+**Linux.** The GNU property note carries the BTI marker only if every input has it, and a CPU with BTI stops a
+program with the marker at the first indirect branch into code without landing pads. So arm64 never links with
+`-z force-bti`: a static build over a C library built without BTI (Ubuntu 22.04 and 24.04) has no marker.
+`cmake/harden.cmake` links a small probe program as the program is linked (static or not) and sets
+`SILLYDES_BTI` to whether it gets the marker; the hardening check requires the marker exactly when
+`SILLYDES_BTI` is ON, and `bti` and `paciasp` in the code always.
 
 Release binaries
 are static PIEs (`-DSILLYDES_STATIC=ON`, linked with `-static-pie`): the C and C++ libraries are in the file, so the
@@ -200,7 +204,8 @@ decided against: they inherit the folder's list, as every program's files do.
 
 **Build hardening** (`cmake/harden.cmake`; every flag is tried first and left out if the
 compiler does not know it; `SILLYDES_HARDEN=OFF` turns it off). Linux: `-fstack-protector-strong`,
-`-fstack-clash-protection`, `-fcf-protection=full` (x86-64) or `-mbranch-protection=standard` (arm64),
+`-fstack-clash-protection`, `-fcf-protection=full` (x86-64) or `-mbranch-protection=standard` (arm64: PAC, and
+the BTI marker where every input has it; never `-z force-bti`),
 `-D_FORTIFY_SOURCE=3` (not in Debug, not with the sanitizers), PIE, `-z relro -z now -z noexecstack`.
 macOS: stack protector, fortify 2, PIE by default, the signature. MinGW: stack protector, `--dynamicbase
 --nxcompat --high-entropy-va`. MSVC: `/GS /sdl /guard:cf /Qspectre`, `/DYNAMICBASE /HIGHENTROPYVA

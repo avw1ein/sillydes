@@ -1,4 +1,4 @@
-# SillyDES 5.3.3: software structure and flow
+# SillyDES 5.3.4: software structure and flow
 
 This document describes how the program is built and how data moves through it. For the cryptographic reasoning see [ANALYSIS.md](ANALYSIS.md) (format 5.3.0), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) (format 5.2.0) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) (what holds for both formats); for usage see [README.md](README.md); for diagrams of one block passing through the cipher see [VISUALIZATION.md](VISUALIZATION.md) (format 5.3.0) and [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) (format 5.2.0); for the tests, the CI and what they cannot show see [TESTING.md](TESTING.md); for the threat model and how to report a problem see [SECURITY.md](SECURITY.md).
 
@@ -641,7 +641,7 @@ flowchart LR
   1. Decide whether the release adds a file format. Usually it does not, and then the names and the magics in [version.h](src/version.h), `DEFAULT_FORMAT` and every fixture stay as they are (see *Two versions* and *File format* above). If it does, the format comes next to the ones that exist, with a name, a magic and fixtures under `test/format-N/` of its own (see *A format change is a new format* above).
   2. Set `PACKAGE_VERSION` in [version.h](src/version.h) and update the document titles that carry the program version (line 1 of [README.md](README.md), of this file, of [TESTING.md](TESTING.md) and of the analysis and picture documents that name the program version there; `head -n 1 *.md` shows them), and set the release that the usage-text check of `test_e2e` expects in the banner. Leave every place that names a *format* (the key labels, the e-mail tags, what the README says about the formats, the fixtures, a document that is about one format). Add a `## [X.Y.Z] - date` section to [CHANGELOG.md](CHANGELOG.md), starting with whether the file format changed, and fix the compare links at its end; the workflow publishes that section as the text of the GitHub Release and stops if it is missing.
   3. Run what CI runs, from a clean tree: `rm -rf build`, `cmake --preset ci`, `cmake --build --preset ci`, `ctest --preset ci`, and `cmake --build --preset ci --target sbom` to check that the SBOM still generates. Bring the book in step: carry the changelog section of the release and every other change that `doc/book/build.sh check` lists into the chapters, run `doc/book/build.sh sync` and `doc/book/build.sh pdf`, and look at the title page of [doc/SillyDES.pdf](doc/SillyDES.pdf), which takes the version from `PACKAGE_VERSION`.
-  4. Commit and push to `main`, and wait for the `build` workflow to go green (all jobs). Then start the release workflow by hand as a dry run (`gh workflow run release.yml --ref main`): it builds, tests and makes the SBOMs on all five targets and publishes nothing.
+  4. Commit and push to `main`, and wait for the `build` workflow to go green (all jobs). Then start the release workflow by hand as a dry run (`gh workflow run release.yml --ref main`): it builds, tests and makes the SBOMs on all five targets and publishes nothing. Run the arm64 binary of its artifacts under `qemu-aarch64 -cpu max`, which enforces BTI as an arm64 CPU with BTI does; the CPU of the arm64 runner may have none.
   5. Tag that commit `vX.Y.Z` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must equal `v` plus `PACKAGE_VERSION`; the workflow stops at its first step if it does not. Only tags of the form `v<number>.<number>.<number>` trigger it.
   6. The workflow ([release.yml](.github/workflows/release.yml)) checks the tag and the changelog, builds and tests on five targets (Linux x86-64 and arm64 as static PIEs, built with `-DSILLYDES_STATIC=ON` on Ubuntu 22.04, so that they need no library of the system; macOS as one universal file; Windows x86-64 and arm64), generates a CycloneDX SBOM for each binary ([tools/gen_sbom.sh](tools/gen_sbom.sh), which runs in bash on all three systems), attests the build provenance and the SBOM of each binary, and creates the GitHub Release with the changelog section as its notes, a line that the Windows and macOS binaries are not signed, and `sillydes-X.Y.Z-linux-x86_64`, `-linux-arm64`, `-macos-universal`, `-windows-x86_64.exe` and `-windows-arm64.exe`, an `.cdx.json` for each, the book `sillydes-X.Y.Z-book.pdf` (the file `doc/SillyDES.pdf` of the tagged commit, whose title page must name the version, with its build provenance attested) and `SHA256SUMS` over all of them. Check the release page afterwards, and verify downloads with `sha256sum -c SHA256SUMS` and `gh attestation verify sillydes-X.Y.Z-linux-x86_64 --repo avw1ein/sillydes`, which checks the build provenance; add `--predicate-type https://cyclonedx.org/bom` to check the SBOM attestation. Releases up to 5.2.0 are Linux x86-64 only and have the SBOM attestation only.
 
@@ -757,8 +757,12 @@ can only be run on its runner.
 - A universal build is the preset `universal` (`arm64;x86_64`, deployment target 11.0); each runner type
   runs its own slice natively.
 
-**Linux.** The GNU property note carries the BTI marker only if every input has it, so arm64 links with
-`-z force-bti`, and the hardening check requires the marker in the note as well as `bti` and `paciasp` in the code. Release binaries
+**Linux.** The GNU property note carries the BTI marker only if every input has it, and a CPU with BTI stops a
+program with the marker at the first indirect branch into code without landing pads. So arm64 never links with
+`-z force-bti`: a static build over a C library built without BTI (Ubuntu 22.04 and 24.04) has no marker.
+[cmake/harden.cmake](cmake/harden.cmake) links a small probe program as the program is linked (static or not)
+and sets `SILLYDES_BTI` to whether it gets the marker; the hardening check requires the marker exactly when
+`SILLYDES_BTI` is ON, and `bti` and `paciasp` in the code always. Release binaries
 are static PIEs (`-DSILLYDES_STATIC=ON`, linked with `-static-pie`): the C and C++ libraries are in the file, so the
 program runs on any 64-bit Linux whatever its C library, and there is no loader, no lazy binding and no
 library search at run time. They are built on Ubuntu 22.04, whose glibc is the one they carry. Details:
@@ -833,7 +837,8 @@ decided against: they inherit the folder's list, as every program's files do.
 
 **Build hardening** ([cmake/harden.cmake](cmake/harden.cmake); every flag is tried first and left out if the
 compiler does not know it; `SILLYDES_HARDEN=OFF` turns it off). Linux: `-fstack-protector-strong`,
-`-fstack-clash-protection`, `-fcf-protection=full` (x86-64) or `-mbranch-protection=standard` (arm64),
+`-fstack-clash-protection`, `-fcf-protection=full` (x86-64) or `-mbranch-protection=standard` (arm64: PAC, and
+the BTI marker where every input has it; never `-z force-bti`),
 `-D_FORTIFY_SOURCE=3` (not in Debug, not with the sanitizers), PIE, `-z relro -z now -z noexecstack`.
 macOS: stack protector, fortify 2, PIE by default, the signature. MinGW: stack protector, `--dynamicbase
 --nxcompat --high-entropy-va`. MSVC: `/GS /sdl /guard:cf /Qspectre`, `/DYNAMICBASE /HIGHENTROPYVA
