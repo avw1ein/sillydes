@@ -315,9 +315,9 @@ results in ANALYSIS-COMMON.md section 8. Things to know:
   is a failure: a division takes a time that depends on its operands on many CPUs, and Valgrind does
   not see that. The control is the rest of the binary, in which the script must see a division.
 - The timing test passes if |t| < 10 in any of 3 rounds (noise passes in some round; a leak does not),
-  after dropping the slowest 5 %. At scale 10 all |t| were below 5 on Linux, Linux arm64, macOS and
-  Windows, the tests of AES-128 and of format 5.3.0 among them, and those of the canonical form of a
-  phrase and of the UTF-8 of a console line below 3 in three runs.
+  after dropping the slowest 5 %. At scale 10 all |t| were below 5 on Linux x86-64 and arm64, macOS arm64 and
+  Intel, and Windows x64 and arm64, the tests of AES-128 and of format 5.3.0 among them, and those of
+  the canonical form of a phrase and of the UTF-8 of a console line below 3.1.
 - The [constant-time](.github/workflows/constant-time.yml) workflow starts on a push or a pull request
   that changes `src/des*`, `src/aes*`, `src/sha512.*`, `src/blake2b.*`, `src/common.*`, `src/keys.*`,
   `src/container.*`, `src/sillyaes_cipher.*`, `src/sillydes_cipher.*`, `src/text.*`,
