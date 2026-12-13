@@ -11,6 +11,8 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.5] - 2026-12-13
+
 **File format: unchanged (5.2.0 and 5.3.0).**
 
 ### Changed
@@ -23,6 +25,12 @@ the section of the tag's version as the text of the GitHub Release.
   program at the moment it starts to write.
 - **`tools/gen_sbom.sh`** leaves a user name and a token in the URL of the remote out of the SBOM.
 - **`tools/fetch_ucd.sh`** gives a downloaded file its name only when its SHA-256 is right.
+
+### Tests
+
+- The timing test of the `constant-time` workflow runs on macOS Intel and Windows arm64 as well, so on
+  every system that the release has a binary for: Linux x86-64 and arm64, macOS arm64 and Intel, Windows
+  x64 and arm64.
 
 ## [5.3.4] - 2026-12-12
 
@@ -666,7 +674,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.4...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.5...HEAD
+[5.3.5]: https://github.com/avw1ein/sillydes/compare/v5.3.4...v5.3.5
 [5.3.4]: https://github.com/avw1ein/sillydes/compare/v5.3.3...v5.3.4
 [5.3.3]: https://github.com/avw1ein/sillydes/compare/v5.3.2...v5.3.3
 [5.3.2]: https://github.com/avw1ein/sillydes/compare/v5.3.1...v5.3.2

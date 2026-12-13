@@ -20,6 +20,10 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
+Nothing has been added after release 5.3.5.
+
+## Version 5.3.5 (2026-12-13) {#sec:cl-5-3-5}
+
 **File format: unchanged (5.2.0 and 5.3.0).**
 
 ### Changed {-}
@@ -32,6 +36,12 @@ file.
   program at the moment it starts to write.
 - **`tools/gen_sbom.sh`** leaves a user name and a token in the URL of the remote out of the SBOM.
 - **`tools/fetch_ucd.sh`** gives a downloaded file its name only when its SHA-256 is right.
+
+### Tests {-}
+
+- The timing test of the `constant-time` workflow runs on macOS Intel and Windows arm64 as well, so on
+  every system that the release has a binary for: Linux x86-64 and arm64, macOS arm64 and Intel, Windows
+  x64 and arm64 (@sec:te-5).
 
 ## Version 5.3.4 (2026-12-12) {#sec:cl-5-3-4}
 
