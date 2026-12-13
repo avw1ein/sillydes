@@ -11,6 +11,19 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+**File format: unchanged (5.2.0 and 5.3.0).**
+
+### Changed
+
+- **Linux: the output has no name while it is written.** The file is made without a name in the
+  directory of the output (`O_TMPFILE`), gets the name `.sillydes.tmp.XXXXXX` when it is complete and
+  replaces the output right after, so a run that is ended while it writes, by `kill -9` as well, leaves no
+  file with plaintext behind. On a file system without such files, without `/proc`, and on macOS, the
+  temporary file has its name from the start and a signal that ends the run removes it. A test kills the
+  program at the moment it starts to write.
+- **`tools/gen_sbom.sh`** leaves a user name and a token in the URL of the remote out of the SBOM.
+- **`tools/fetch_ucd.sh`** gives a downloaded file its name only when its SHA-256 is right.
+
 ## [5.3.4] - 2026-12-12
 
 **File format: unchanged (5.2.0 and 5.3.0).**

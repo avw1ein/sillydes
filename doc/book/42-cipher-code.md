@@ -157,7 +157,7 @@ The encoding between the lines is the same for both formats. The newline is LF o
 
 `low2high` first undoes the encoding another system may have given the text (`decode_text`: a UTF-8 byte order mark is removed, UTF-16 with a byte order mark becomes bytes), scans for the first BEGIN line of either format, which decides the format of the text, decodes exactly N valid characters while ignoring everything else (whitespace, line breaks, quoting damage), finds the END line of the same format (an END line of the other format is no END line: error 11), checks the CRC-32 and removes the end marker. It reports the format to its caller, and `unseal` refuses (error 13) a container whose magic is of another format than the tag lines named.
 
-A line may end in LF, CR LF or CR. Both tag lines must start at the beginning of a line, so a message whose tag lines are quoted or indented is not found (error 8). The CRC only catches transmission damage; authenticity comes from the HMAC checked afterwards in `unseal`.
+A line may end in LF, CR LF or CR. The BEGIN line must start at the beginning of a line, and the END line is looked for where the body ends and then at the beginning of every line after it, so a message whose tag lines are quoted or indented is not found (error 8 for the BEGIN line, error 11 for the END line). The CRC only catches transmission damage; authenticity comes from the HMAC checked afterwards in `unseal`.
 
 ### Key file {#sec:st-6-3}
 
@@ -252,7 +252,7 @@ All failures end in `errorexit(code)`, which prints a message to stderr and thro
 | Code | Raised by | Meaning |
 |---|---|---|
 | 1 | `readfile`, `readkeyfile` | cannot read (open failure, directory, read error) |
-| 2 | `writefile` | cannot write (also refuses symlinks, and a FIFO that belongs to another user; the output is a temporary file with mode 0600 that replaces the target only when complete, and is removed on every failure and when the program is ended while it writes) |
+| 2 | `writefile` | cannot write (also refuses symlinks, and a FIFO that belongs to another user; the output is a temporary file with mode 0600 that replaces the target only when complete, and is removed on every failure and when the program is ended while it writes; on Linux it has no name until it is complete, and on Windows it carries the mark that deletes it, so the system frees it when the process is ended) |
 | 3, 4, 9, 10 | `parse_args`, `run`, `getphrase` | 3: fewer than four or more than eight arguments (none at all prints the usage text). 4: an invalid option or value of `act=`. 9: a duplicate, or two words that ask for different things (`aes` with `des`, `argon2i` with `argon2id`, `phrase` with `key=`). 10: a missing argument; `argon2i` or `argon2id` when encrypting with a key file; `allowweak` when encrypting in another format than 5.2.0; a phrase that is refused, the end of the input at the prompt, or a terminal whose echo cannot be switched off |
 | 5 | `readkeyfile` | faulty key file |
 | 6 | `main` | input and output are the same file |

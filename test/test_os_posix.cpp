@@ -25,7 +25,11 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #else
+#include <cstddef>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #endif
 
 std::string temp_file_name()
@@ -199,6 +203,64 @@ bool give_to_other_user(const std::string &name)
   return stat(name.c_str(), &st) == 0 && st.st_uid == other;
 }
 
+#ifdef __linux__
+namespace {
+
+// From now on a write of `bytes` or more ends this process before it writes anything, and no handler
+// runs. The filter stays over an exec. False if the kernel refuses it.
+bool kill_at_write(unsigned long bytes)
+{
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+  const unsigned int low = 0, high = 4;
+#else
+  const unsigned int low = 4, high = 0;
+#endif
+  const unsigned int count = offsetof(seccomp_data, args) + 2 * sizeof(__u64);  // write(fd, buffer, count)
+  sock_filter code[] = {
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_write, 0, 5),
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, count + high),
+    BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 2),
+    BPF_STMT(BPF_LD | BPF_W | BPF_ABS, count + low),
+    BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, (unsigned int)bytes, 0, 1),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+    BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+  };
+  sock_fprog prog = { (unsigned short)(sizeof code / sizeof code[0]), code };
+  return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) == 0;
+}
+
+}  // namespace
+
+bool can_kill_at_write()
+{
+  pid_t pid = fork();
+  if (pid < 0) return false;
+  if (pid == 0) _exit(kill_at_write(1ul << 20) ? 0 : 1);
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+bool has_unnamed_files(const std::string &dir)
+{
+#ifdef O_TMPFILE
+  int fd = open(dir.c_str(), O_TMPFILE | O_WRONLY | O_CLOEXEC, 0600);
+  if (fd < 0) return false;
+  struct stat st;
+  const bool named = lstat(("/proc/self/fd/" + std::to_string(fd)).c_str(), &st) == 0;
+  close(fd);
+  return named;
+#else
+  (void)dir;
+  return false;
+#endif
+}
+#else
+bool can_kill_at_write() { return false; }
+bool has_unnamed_files(const std::string &) { return false; }
+#endif
+
 RunResult run_program(const std::string &exe, const std::vector<std::string> &args, const RunOptions &opt)
 {
   RunResult r;
@@ -232,6 +294,9 @@ RunResult run_program(const std::string &exe, const std::vector<std::string> &ar
       rlimit rl = { (rlim_t)opt.file_size_limit_kb * 1024, (rlim_t)opt.file_size_limit_kb * 1024 };
       setrlimit(RLIMIT_FSIZE, &rl);
     }
+#ifdef __linux__
+    if (opt.kill_at_write_kb > 0 && !kill_at_write((unsigned long)opt.kill_at_write_kb * 1024)) _exit(127);
+#endif
     execv(exe.c_str(), argv.data());
     _exit(127);
   }
