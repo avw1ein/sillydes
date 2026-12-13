@@ -51,7 +51,7 @@ CI (`.github/workflows/build.yml`, `.github/workflows/constant-time.yml`,
 | `sanitize` | ubuntu-latest, macos-26 | AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the preload scan and the address-space limit |
 | `big-endian` | ubuntu-latest | s390x cross-compiled, run under QEMU user mode: the unit tests, and files made there and on x86-64 open on the other |
 | `interop` | all seven builds | @sec:te-6, files of both formats; the whole `build` workflow (23 jobs) runs on every push and pull request, and by hand (`gh workflow run build.yml`) |
-| `constant-time` (workflow) | on changes (@sec:te-5 has the paths), by hand (no schedule at present) | 16 jobs: `valgrind` on x86-64 and arm64, g++ and clang++, `-O0`, `-O2`, `-O3`; `timing` on Linux, Linux arm64, macOS and Windows at scale 10 |
+| `constant-time` (workflow) | on changes (@sec:te-5 has the paths), by hand (no schedule at present) | 18 jobs: `valgrind` on x86-64 and arm64, g++ and clang++, `-O0`, `-O2`, `-O3`; `timing` on Linux x86-64 and arm64, macOS arm64 and Intel, and Windows x64 and arm64 at scale 10 |
 | `unicode` (workflow) | on changes to the tables and what they depend on | downloads the data from unicode.org, checks it against stored SHA-256 sums; a separate workflow so that an outage of unicode.org cannot turn `build` red |
 | `release` (workflow) | on a version tag; by hand it is a dry run | five targets, each with the whole suite; see the release procedure in @sec:maint-release and, for AI assistants, the make-release skill (`.github/skills/make-release/SKILL.md`) |
 
