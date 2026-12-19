@@ -163,11 +163,12 @@ cl-5-3-4-fixed	55c66556fb9ce095	sec:cl-5-3-4	e647c6e
 cl-5-3-5	25b73c0c928a685d	sec:cl-5-3-5	3d68582
 cl-5-3-5-changed	928cd74b1892ed81	sec:cl-5-3-5	3d68582
 cl-5-3-5-tests	72f0317592cf80b1	sec:cl-5-3-5	3d68582
+cl-5-3-6	d23829e95a6e9370	sec:cl-5-3-6	d0151a6
+cl-5-3-6-analysis	c27cdae2d011b823	sec:cl-5-3-6	d0151a6
+cl-5-3-6-build-and-tests	7eeee32285a346ee	sec:cl-5-3-6	d0151a6
+cl-5-3-6-workflows	952c3b16f2aa7a1c	sec:cl-5-3-6	d0151a6
 cl-lead	f503e4c92b264768	ch:release-history	33edc71
-cl-unreleased	c9c37ba0c0c51433	sec:cl-unreleased	2960a15
-cl-unreleased-analysis	c27cdae2d011b823	sec:cl-unreleased	2960a15
-cl-unreleased-build-and-tests	7eeee32285a346ee	sec:cl-unreleased	6ab9204
-cl-unreleased-workflows	952c3b16f2aa7a1c	sec:cl-unreleased	6ab9204
+cl-unreleased	29e1e26b7452b063	sec:cl-unreleased	d0151a6
 rd-1	cae2399240cb254d	sec:rd-1	33edc71
 rd-1-first-run	d706b5aae8228ca0	sec:rd-1-first-run	33edc71
 rd-1-get-the-program	256f06767897877b	sec:rd-1-get-the-program	6ab9204

@@ -11,6 +11,8 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+## [5.3.6] - 2026-12-19
+
 **File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the analysis, the build,
 the tests and the workflows.
 
@@ -718,7 +720,8 @@ read by earlier releases.
 - Constant-time bitsliced DES; every generated S-box circuit is tested against the FIPS 46 tables.
 - The user's data is kept in one buffer, processed in place and wiped after use.
 
-[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.5...HEAD
+[Unreleased]: https://github.com/avw1ein/sillydes/compare/v5.3.6...HEAD
+[5.3.6]: https://github.com/avw1ein/sillydes/compare/v5.3.5...v5.3.6
 [5.3.5]: https://github.com/avw1ein/sillydes/compare/v5.3.4...v5.3.5
 [5.3.4]: https://github.com/avw1ein/sillydes/compare/v5.3.3...v5.3.4
 [5.3.3]: https://github.com/avw1ein/sillydes/compare/v5.3.2...v5.3.3

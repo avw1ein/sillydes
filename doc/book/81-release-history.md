@@ -20,6 +20,10 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
+Nothing has been added after release 5.3.6.
+
+## Version 5.3.6 (2026-12-19) {#sec:cl-5-3-6}
+
 **File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the analysis, the build,
 the tests and the workflows.
 
