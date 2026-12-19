@@ -30,7 +30,8 @@ is decrypted), and, in phrase mode, Argon2i (or Argon2id on request) with 2 GiB 
 random salt. [ANALYSIS.md](ANALYSIS.md) for format 5.3.0, [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md)
 for format 5.2.0 and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both give the
 reasoning and the measurements. **The strength figures are estimates. Neither construction has been
-reviewed by others, and neither is a standard.**
+reviewed by others, and neither is a standard.** Besides these heuristic bounds, ANALYSIS.md has a
+first attempt to work towards a formal proof for format 5.3.0 (section 5.9), which does not change them.
 
 The strength rests on two things, in both formats: HMAC-SHA-512 with a 512-bit key, which makes the
 whitening, the tweak and the authentication key (and in format 5.3.0 the AES keys), and a tweak,

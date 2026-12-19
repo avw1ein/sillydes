@@ -74,10 +74,11 @@ a53-5-1	fd4f6395fa8d49ad	sec:a53-5-1	33edc71
 a53-5-2	15fd7b64474c1bbc	sec:a53-5-2	33edc71
 a53-5-3	1c7715982dfccfa1	sec:a53-5-3	33edc71
 a53-5-4	3deccbfdec47e23c	sec:a53-5-4	33edc71
-a53-5-5	429e675bfe6633db	sec:a53-5-5	33edc71
+a53-5-5	a671fe2c4db7fce8	sec:a53-5-5	2960a15
 a53-5-6	71ed234489069c01	sec:a53-5-6	33edc71
 a53-5-7	66259da699ed9e3d	sec:a53-5-7	33edc71
 a53-5-8	e5b1ff8d89dfb95f	sec:a53-5-8	33edc71
+a53-5-9	98a16a2b1c10cec6	sec:a53-5-9	2960a15
 a53-6	e1e24e382e43d6b7	sec:a53-6	33edc71
 a53-6-1	6c68db6d69775dec	sec:a53-6-1	33edc71
 a53-6-2	323f9a1d177a71a3	sec:a53-6-2	33edc71
@@ -89,12 +90,12 @@ a53-6-7	664bfac6e7e7ba64	sec:a53-6-7	33edc71
 a53-7	64af266d374b21a4	sec:a53-7	33edc71
 a53-8	804759cacf22bf9d	sec:a53-8	33edc71
 a53-9	6ebd3eb317f67579	sec:a53-9	33edc71
-a53-contents	049a57fd0de6def0	omit	33edc71
+a53-contents	29f87a71e02e3e5a	omit	2960a15
 a53-lead	55071b022fbc1bc8	ch:aes-core	85793a0
 ac-1	4e6318221349744c	sec:ac-1	33edc71
 ac-10	3075b08c36b13148	sec:ac-10	33edc71
 ac-11	d9f5555f80ccfb90	sec:ac-11	33edc71
-ac-11-1	448e4c0a6a0677db	sec:ac-11-1	8a73a55
+ac-11-1	e53a278aa584af93	sec:ac-11-1	2960a15
 ac-11-2	4af7db24ceb0ff59	sec:ac-11-2	33edc71
 ac-11-3	ad089383bb1b3891	sec:ac-11-3	33edc71
 ac-2	92f4d76607372378	sec:ac-2	33edc71
@@ -163,7 +164,8 @@ cl-5-3-5	25b73c0c928a685d	sec:cl-5-3-5	3d68582
 cl-5-3-5-changed	928cd74b1892ed81	sec:cl-5-3-5	3d68582
 cl-5-3-5-tests	72f0317592cf80b1	sec:cl-5-3-5	3d68582
 cl-lead	f503e4c92b264768	ch:release-history	33edc71
-cl-unreleased	73118333b9096081	sec:cl-unreleased	6ab9204
+cl-unreleased	c9c37ba0c0c51433	sec:cl-unreleased	2960a15
+cl-unreleased-analysis	c27cdae2d011b823	sec:cl-unreleased	2960a15
 cl-unreleased-build-and-tests	7eeee32285a346ee	sec:cl-unreleased	6ab9204
 cl-unreleased-workflows	952c3b16f2aa7a1c	sec:cl-unreleased	6ab9204
 rd-1	cae2399240cb254d	sec:rd-1	33edc71
@@ -173,7 +175,7 @@ rd-1-the-command-line	26fc79f766e4d3b5	sec:rd-1-the-command-line	33edc71
 rd-1-the-file-formats	e8128d1d899cc7b2	sec:rd-1-the-file-formats	33edc71
 rd-10	ee8d34f4d5667c41	sec:rd-10	33edc71
 rd-2	bc1df3dba0482fe5	sec:rd-2	33edc71
-rd-2-1	a0e6f8877255189c	sec:rd-2-1	33edc71
+rd-2-1	4b719f950cb3809c	sec:rd-2-1	2960a15
 rd-2-2	32d3a37a32c9e4cc	sec:rd-2-2	33edc71
 rd-2-3	e32c7a90e3df43c2	sec:rd-2-3	33edc71
 rd-2-4	7cb6a83980298260	sec:rd-2-4	33edc71
@@ -204,7 +206,7 @@ se-verifying-a-download	bc1aa7b6831a0f26	sec:se-verifying-a-download	6ab9204
 se-what-has-not-been-verified	3b85f2088b755aa4	sec:se-what-has-not-been-verified	e647c6e
 se-what-is-supported	9c607d2b2b6b7456	sec:se-what-is-supported	33edc71
 se-what-it-does-not-protect-against	4c9d77201af8d818	sec:se-what-it-does-not-protect-against	8a73a55
-se-what-sillydes-is-meant-to-protect	5a6691444cf19a02	sec:se-what-sillydes-is-meant-to-protect	33edc71
+se-what-sillydes-is-meant-to-protect	8725660b8fd88093	sec:se-what-sillydes-is-meant-to-protect	2960a15
 st-1	2d265444443197cd	sec:st-1	8a73a55
 st-10	285d239a279c989c	sec:st-10	6ab9204
 st-11	d7240ce3af620dd4	sec:st-11	33edc71
@@ -231,9 +233,9 @@ st-7	be165e75a743bb76	sec:st-7	8a73a55
 st-7-1	fc9fcf1ad10bb1b9	sec:st-7-1	8a73a55
 st-7-2	f7f08f51551ddc60	sec:st-7-2	33edc71
 st-8	051f373877f6858e	sec:st-8	cffc497
-st-9	622bef398f260351	sec:st-9	6ab9204
+st-9	8ec043c3654eca54	sec:st-9	2960a15
 st-lead	7c4cde0b47229eff	ch:structure	33edc71
-te-1	5667a27fb2583a38	sec:te-1	6ab9204
+te-1	d329af81bd431600	sec:te-1	2960a15
 te-2	309f5e0b861f4c4f	sec:te-2	8a73a55
 te-3	c296c930ad3bed47	sec:te-3	8a73a55
 te-4	519c596993c36d2e	sec:te-4	33edc71

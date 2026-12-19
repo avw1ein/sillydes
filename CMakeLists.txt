@@ -30,7 +30,7 @@ set(SILLYDES_CODESIGN_IDENTITY "-" CACHE STRING "macOS: the codesign identity; -
 option(SILLYDES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
 option(SILLYDES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
 option(SILLYDES_REGENERATE_SBOX "Add the target regenerate_sbox, which rewrites src/des_sbox_ct.h" OFF)
-option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS-5.2.0.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp; ANALYSIS.md section 6.2), and the target check_design: the design study of format 5.3.0 (tools/mix_*.cpp; ANALYSIS.md sections 6.2, 6.7 and 12.4)" OFF)
+option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS-5.2.0.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp; ANALYSIS.md section 6.2), the target check_design: the design study of format 5.3.0 (tools/mix_*.cpp; ANALYSIS.md sections 6.2, 6.7 and 12.4), and the target check_ladder: the figures of the first attempt at a formal proof for format 5.3.0 (tools/ladder_values.cpp, tools/ladder_tables.cpp; ANALYSIS.md section 5.9)" OFF)
 option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): the time of one key guess against SillyDES in both formats and against AES-256, section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md. Needs x86-64 with AES-NI and the OpenSSL 3 development files of the system" OFF)
 option(SILLYDES_BOOK "Add the targets book, which builds doc/SillyDES.pdf from the manuscript in doc/book (needs pandoc and LuaLaTeX), and book_check, which lists the sections of the documents that changed since the book was written (doc/README.md)" OFF)
 set(SILLYDES_REGENERATE_UNICODE "" CACHE PATH
@@ -237,6 +237,18 @@ if(SILLYDES_ANALYSIS_TOOLS)
     COMMAND mix_model
     DEPENDS mix_chain mix_shared mix_integral mix_linear mix_keys mix_model
     COMMENT "Design study for format 5.3.0: the mixings between the AES layers"
+    VERBATIM)
+
+  # The figures of ANALYSIS.md section 5.9, a first attempt at a formal proof for format 5.3.0: the equal
+  # values of the core at random points, and what a part of the table of the layer cipher shows of one
+  # block. Scaled models again, with the core of mix_study.h. Not part of check_analysis.
+  add_executable(ladder_values EXCLUDE_FROM_ALL tools/ladder_values.cpp tools/mix_study.h)
+  add_executable(ladder_tables EXCLUDE_FROM_ALL tools/ladder_tables.cpp)
+  add_custom_target(check_ladder
+    COMMAND ladder_values
+    COMMAND ladder_tables
+    DEPENDS ladder_values ladder_tables
+    COMMENT "The figures of the first attempt at a formal proof, ANALYSIS.md section 5.9"
     VERBATIM)
 endif()
 

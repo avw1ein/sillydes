@@ -18,7 +18,8 @@ both with a whitening and a per-block tweak, HMAC-SHA-512 over everything (check
 is decrypted), and, in phrase mode, Argon2i (or Argon2id on request) with 2 GiB of memory and a
 random salt. The reasoning and the measurements are in [@ch:attacker; @ch:argument] for what holds
 for both formats, in @ch:aes-core for format 5.3.0 and in @ch:des-core for format 5.2.0. **The strength figures are estimates. Neither construction has been
-reviewed by others, and neither is a standard.**
+reviewed by others, and neither is a standard.** Besides these heuristic bounds, the analysis has a
+first attempt to work towards a formal proof for format 5.3.0 (@sec:a53-5-9), which does not change them.
 
 The strength rests on two things, in both formats: HMAC-SHA-512 with a 512-bit key, which makes the
 whitening, the tweak and the authentication key (and in format 5.3.0 the AES keys), and a tweak,

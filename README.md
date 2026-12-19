@@ -232,7 +232,7 @@ What you get, with a key file of random keys, in either format:
 What you pay:
 
 - **Speed.** About 54 MB/s in format 5.3.0, 33 to 170 times slower than AES-256 on the same computer, and about 14 MB/s in format 5.2.0, 100 to 700 times slower.
-- **Review.** SillyDES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), not proofs, and nobody else has reviewed either construction.
+- **Review.** SillyDES is a hobby project. Its figures are estimates from [ANALYSIS.md](ANALYSIS.md), [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), not proofs, and nobody else has reviewed either construction. Besides these heuristic bounds, ANALYSIS.md has a first attempt to work towards a formal proof for format 5.3.0 (section 5.9), which does not change them.
 
 If you need a standard, reviewed cipher, use AES-256. Its 2^128 against a quantum computer is already beyond any foreseeable machine. Format 5.3.0 has AES-128 in its layers, and that does not make it AES: the standard cipher is one step of it, and the construction around that step is SillyDES's own.
 

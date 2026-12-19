@@ -11,8 +11,15 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
-**File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the build, the tests and
-the workflows.
+**File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the analysis, the build,
+the tests and the workflows.
+
+### Analysis
+
+- **A first attempt to work towards a formal proof for format 5.3.0** (ANALYSIS.md, section 5.9). It does
+  not change the heuristic bounds. Two programs compute its figures (`tools/ladder_values.cpp`,
+  `tools/ladder_tables.cpp`); they run under the target `check_ladder` (`-DSILLYDES_ANALYSIS_TOOLS=ON`),
+  next to `check_analysis` and `check_design`, and are not part of a normal build.
 
 ### Build and tests
 
