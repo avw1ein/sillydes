@@ -1,17 +1,33 @@
 ---
 name: make-release
-description: Publish a new SillyDES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the pre-flight checks, the tag-triggered release workflow with SBOM and attestation, and how to recover from a failed run.
+description: Publish a new SillyDES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the release commit on a branch whose build workflow must pass before the merge, the book, the tag-triggered release workflow on the Linux, macOS and Windows runners (x86-64 and arm64) with its interop check, SBOMs, attestations and checksums, the release with or without macOS, and how to recover from a failed run.
 ---
 
 # Making a SillyDES release
 
 A release is a **version tag** `vX.Y.Z` on `main`. Pushing the tag runs
-[release.yml](../../workflows/release.yml), which builds and tests on five targets, generates a
-CycloneDX SBOM for each binary, attests the build provenance and the SBOM of each, and creates the
-GitHub Release with the five binaries (`sillydes-X.Y.Z-linux-x86_64`, `-linux-arm64`,
-`-macos-universal`, `-windows-x86_64.exe`, `-windows-arm64.exe`), their `.cdx.json` files, the book
-(`sillydes-X.Y.Z-book.pdf`, the `doc/SillyDES.pdf` of the tagged commit) and `SHA256SUMS`.
-Everything before the tag is yours to do and verify; the tag is the point of no return.
+[release.yml](../../workflows/release.yml), which builds and tests on five targets, each on a runner of its
+own system and architecture, opens the files of every binary with every other (`interop`, the macOS binary
+on `macos-26` and on `macos-15-intel`, so both of its slices), generates a CycloneDX SBOM for each binary,
+attests the build provenance and the SBOM of each, and creates the GitHub Release with the five binaries
+(`sillydes-X.Y.Z-linux-x86_64`, `-linux-arm64`, `-macos-universal`, `-windows-x86_64.exe`,
+`-windows-arm64.exe`), their `.cdx.json` files, the book (`sillydes-X.Y.Z-book.pdf`, the `doc/SillyDES.pdf`
+of the tagged commit) and `SHA256SUMS`. With the repository variable `CI_MACOS` set to `false` the macOS
+binary is left out: four binaries and four SBOMs besides the book, and the notes say so.
+
+Every check before the push runs on the local machine (`tools/check_local.sh`). The release commit goes on a
+branch; its push runs [build.yml](../../workflows/build.yml) (and `constant-time.yml` and `unicode.yml` when
+it touches their files), which must pass before the branch is merged into `main`. A run that passes leaves
+a record of the code it tested (`tools/ci_record.sh`), so the push of `main` after the merge skips the jobs
+of the code that passed, and `release.yml` refuses to publish code without that record. Everything before
+the tag is yours to do and verify; the tag is the point of no return.
+
+Pushing, starting and watching runs is the work of the runner monitor, a subagent on a small model
+(Claude Haiku): the runner-driven-development skill
+([../runner-driven-development/SKILL.md](../runner-driven-development/SKILL.md)) has its rules, its commands
+and the text of the brief. You commit locally, hand over, do not wait, and read its report once. Do not run
+`git push`, `gh workflow run` or `gh run watch` yourself. Without a small model at hand, push nothing and give
+the owner the commands.
 
 The same procedure is summarised for humans in `STRUCTURE.md`, section 10 ("Making a release").
 If you change this procedure, change both.
@@ -82,9 +98,9 @@ Determine these before touching anything. Take them from the request; ask the us
    user (normally the release version). A format that exists is never changed. Whether `DEFAULT_FORMAT`
    or `DEFAULT_KDF` changes is a question of its own, and also the user's decision.
 3. **Source.** "Latest on master" means the default branch, which is **`main`** here (check with
-   `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`). Releases are made only from
-   the tip of the default branch after `git fetch origin`; if the user names another branch or
-   commit, ask.
+   `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`). The release commit goes on a
+   branch `release/X.Y.Z` made from `origin/main` after `git fetch origin`, or on the branch of the last
+   change when that is not merged yet; if the user names another branch or commit, ask.
 4. **Release notes.** They live in `CHANGELOG.md` (step 3, item 5); the workflow publishes the
    section of the version as the GitHub Release text and stops if it is missing. Write the entry from
    `git log --oneline vPREV..HEAD`, grouped by what matters to a user (Security, Added, Changed,
@@ -92,25 +108,32 @@ Determine these before touching anything. Take them from the request; ask the us
    begins with a bold line on the file formats, as the sections of the earlier releases do: unchanged,
    or which format is added. For an added format it must say that the older formats are unchanged and
    still read and written, and which earlier releases cannot read the files of the added one.
-5. **Go-ahead for the irreversible part** (step 5 below). If the request already says to publish,
-   proceed after a one-paragraph summary; otherwise ask once, stating version, format decision and
-   the commit SHA.
+5. **With or without macOS?** Ask the owner for the branch run and again for the tag: the repository
+   variable `CI_MACOS` may still say `false` from other work. A release with a macOS binary needs a run of
+   `build.yml` with macOS for its code; a release without one has four binaries and four SBOMs besides the
+   book, and its notes say that it has no macOS binary (the runner-driven-development skill, "With or
+   without macOS"). Each brief carries the answer as its line `macOS: yes | no`, and the monitor sets the
+   variable.
+6. **Go-ahead for the irreversible part** (step 5 below). If the request already says to publish,
+   proceed after a one-paragraph summary; otherwise ask once, stating version, format decision, macOS
+   and the commit SHA.
 
 ## 2. Pre-flight checks (stop and report on any failure)
 
 ```sh
 git fetch origin --tags
-git branch --show-current                      # main
+git branch --show-current                      # release/X.Y.Z (or the branch of the last change)
 git status --porcelain                         # empty: no uncommitted changes
-git rev-parse HEAD origin/main                 # equal (fast-forward first if only behind)
+git merge-base --is-ancestor origin/main HEAD && echo holds-main   # the branch holds origin/main
 git tag -l "vX.Y.Z"; git ls-remote --tags origin "vX.Y.Z"   # both empty: tag is new
-gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HEAD built green
+gh auth status
 ```
 
 - Untracked files that are not part of the release (for example a local plan) must not be added.
-- If CI on `HEAD` is red, do not release: look once at `gh run view --log-failed`, fix or ask. If it
-  is in progress or missing, do not release and do not wait for it yourself: the wait is work for the
-  runner monitor (section 4).
+- The tools of the local check list: g++ and clang++, cmake 3.21 or newer, ninja, valgrind (with
+  `valgrind/memcheck.h`), g++-aarch64-linux-gnu, g++-s390x-linux-gnu, g++-mingw-w64-x86-64, qemu-user with
+  qemu-user-binfmt, binutils for aarch64 (objdump), pandoc and LuaLaTeX for the book, and free memory for
+  the phrase tests: 2.5 GiB for each that runs at once (`tools/check_local.sh` shares out what there is).
 - Review what changed since the last release: `git log --oneline vPREV..HEAD` and
   `git diff --stat vPREV..HEAD -- src`. For a release that must not change a format, look
   specifically at `container.*`, `keys.*`, `kdf.*`, `sillydes_cipher.*`, `des.*`, `sillyaes_cipher.*`,
@@ -149,18 +172,12 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
    Test the extraction the workflow uses:
    `awk -v v=X.Y.Z '/^## \[/ { on = (index($0, "## [" v "]") == 1); next } on { print }' CHANGELOG.md`
 6. Nothing else carries the version: the usage banner and the SBOM read `PACKAGE_VERSION`.
-7. Verify exactly as CI does, from a clean tree (the 2 GiB phrase tests need the memory; about two
-   minutes):
-   ```sh
-   rm -rf build
-   cmake --preset ci
-   cmake --build --preset ci
-   ctest --preset ci
-   cmake --build --preset ci --target sbom
-   ```
-   `build/ci/sillydes` with no arguments must print the new version. Check the SBOM's
-   `metadata.component.version` in `build/ci/sillydes.cdx.json`. The build directory is git-ignored;
-   never commit anything from it.
+7. Run the whole local check list of TESTING.md section 1 from a clean tree (`rm -rf build`, then
+   `tools/check_local.sh`; it runs every build at once, the interop between the x86-64 and arm64 builds and
+   the s390x build among them, and the timing test last). Every build must pass; a skipped part must be one
+   that TESTING.md names as skipped on this machine. `build/ci/sillydes` with no arguments must print the
+   new version; check the SBOM's `metadata.component.version` in `build/ci/sillydes.cdx.json` (the build
+   `ci` makes it). The build directory is git-ignored; never commit anything from it.
 8. Bring the book in step (the skill update-book has the steps). The book is part of the release:
    `doc/SillyDES.pdf` at the tag has the version of the release on its title page and the release in
    its release history.
@@ -184,44 +201,53 @@ gh run list --branch main --limit 1 --json headSha,conclusion --jq '.[0]'   # HE
    - Without pandoc and LuaLaTeX on the machine, bring the chapters in step, run `sync`, and tell the
      user that the PDF still has to be built: a release does not go out with a book of the release
      before it.
-9. Commit only the intended files with a message such as `Release X.Y.Z` (add the co-author trailer
-   if the rules you work under require it). The commit must contain no unrelated changes.
+9. Commit only the intended files, on the branch, with a message such as `Release X.Y.Z` and the
+   co-author trailer. The commit must contain no unrelated changes. Not on `main`: a release commit there
+   is code that no run has passed, and it costs a whole run of `build.yml` of its own.
 
-## 4. Push the commit and wait for CI
+## 4. Push the branch, let it pass, and merge it into main
 
-Pushing, starting and watching runs is the work of the runner monitor, a subagent on a small model
-(Claude Haiku): the runner-driven-development skill has its rules, its commands and the text of the
-brief. You commit locally, hand over, do not wait, and read its report once. Do not run `git push`,
-`gh workflow run` or `gh run watch` yourself. Without a small model at hand, push nothing and give the
-owner the commands.
-
-The brief for this step, as its `Do:` line, with `build` and `release (dry run)` as the workflows to
-expect and a time budget of 90 minutes:
+The brief for the runner monitor, as its `Do:` line, with `build` (and `constant-time` and `unicode` when the
+branch changes their files) as the workflows to expect and a time budget of 90 minutes:
 
 ```text
-Push main (git push origin main) and watch the build run of the commit. When every job of build has
-succeeded, start the release workflow on main as a dry run (gh workflow run release.yml --ref main),
-watch it, and download its artifacts to a directory outside the working tree; report the names and
-SHA-256 sums of the files in it, and the result of decrypting hello.sdes with the arm64 binary under
-QEMU on a CPU with BTI:
-  chmod +x <dir>/*/sillydes-*-linux-arm64
-  qemu-aarch64 -cpu max <arm64 binary> act=dm in=hello.sdes out=<dir>/a.txt key=sample.key; echo "exit $?"
-  head -c 40 <dir>/a.txt
-If build fails, do not start the dry run: report and end.
+Push the branch <branch> (git push origin <branch>) and watch the runs that the push starts (build, and
+constant-time or unicode if they start). When all of them have succeeded, merge the branch into main
+without a merge commit (git push origin <branch>:main; it is refused if main has moved: then report that
+and stop) and watch the runs that this push starts. The jobs of build and constant-time should be skipped
+(the summary of their job gate says that this code passed before); report for each run whether they were.
+```
+
+After the report, bring the local `main` up to date (`git checkout main && git merge --ff-only origin/main`).
+Fix a failure forward with a normal commit on the branch and a new hand-off. Do not tag until `build.yml` has
+passed the code of the release commit (all 22 of its jobs with macOS, 18 without).
+
+A release dry run is needed only when `release.yml`, or a build command of the release, changed since the
+last release: the five release builds are in `build.yml` with the same commands. Then the monitor starts it on
+the branch after `build.yml` passed (`gh workflow run release.yml --ref <branch>`, `release (dry run)` as the
+workflow to expect), downloads its artifacts into a new temporary directory and reports the file names, the
+output of `file` for each binary, the banner line of the x86-64 Linux binary, the result of decrypting
+hello.sdes with each Linux binary (the arm64 one under QEMU on a CPU with BTI), the hardening check of each
+Windows binary, and the SHA-256 sums of the files:
+
+```text
+  chmod +x <dir>/release-*/sillydes-*-linux-x86_64 <dir>/release-*/sillydes-*-linux-arm64
+  <x86-64 binary> act=dm in=hello.sdes out=<dir>/x.txt key=sample.key
+  qemu-aarch64 -cpu max <arm64 binary> act=dm in=hello.sdes out=<dir>/a.txt key=sample.key
+  cmp <dir>/x.txt <dir>/a.txt && head -n 1 <dir>/x.txt
+  for w in <dir>/release-*/sillydes-*-windows-*.exe; do cmake -DBINARY=$w -DCOMPILER_ID=MSVC -P cmake/check_hardening.cmake; done
 ```
 
 The CPU of the arm64 runner may have no BTI, so a binary that a CPU with BTI stops at startup can pass
 every test there; `qemu-aarch64 -cpu max` enforces BTI. `hello.sdes` is in the e-mail style, hence `act=dm`.
+The Windows and macOS binaries do not run on the local machine: their tests (on macOS also the check of the
+signature and the hardened runtime) and the jobs `interop` of `build.yml` and of the release are what shows
+that they work.
 
-CI runs on `ubuntu-latest`, which can differ from a developer machine (compiler, CPU, kernel limits).
 If a failure in the report does not reproduce locally, read the tail of the failed job in the report
 before assuming a program bug: the residue test once failed on every other attempt because of its own
 harness, not the program. To check for flakiness, a brief asks for two or three attempts and the
-conclusion of each. Fix forward with a normal commit and a new hand-off. Do not tag until the `build` workflow
-(all 23 of its jobs: Linux with `portable-aes`, macOS, Windows, the interop and big-endian jobs) is green on the release commit.
-The dry run of the release workflow does everything but attest and publish, and a failure on one of the five
-targets (a new compiler warning on Ubuntu 22.04, a runner label that went away) is better found
-before the tag. Its artifacts hold the five binaries and SBOMs for a look.
+conclusion of each.
 
 ## 5. Tag and publish (the irreversible step: this is where the go-ahead is needed)
 
@@ -234,7 +260,8 @@ release, with this `Do:` line, `release` as the workflow to expect and a time bu
 
 ```text
 The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
-watch the release run of the tag. When it has succeeded, run the commands of section 6 of
+watch the release run of the tag (the line macOS: of the brief says what CI_MACOS must be before the
+push). When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md for vX.Y.Z and report their output: the release URL, the names of
 the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, the
 decryption of hello.sdes by the arm64 binary under qemu-aarch64 -cpu max, the
@@ -242,12 +269,21 @@ three hashes of the book, and the SHA-256 of each binary. Remove the temporary d
 tail of its log, and do nothing else: delete no tag and no release.
 ```
 
-The tag must point at the commit that passed CI. The workflow then: checks the tag against
-`PACKAGE_VERSION`, the changelog and the book (`prepare`: the PDF title and the title page of
-`doc/SillyDES.pdf` must name the version, read with `pdfinfo` and `pdftotext`); builds and tests on each target (`build`: the `ci`
-preset with `-DSILLYDES_STATIC=ON` on Ubuntu 22.04 and its arm64 twin, the `universal` preset on macOS, the plain build on Windows
-x64 and arm64), checks that the banner names the version, generates the SBOM with `tools/gen_sbom.sh`
-and names the files after the release; attests the build provenance and the SBOM of each binary
+When the push of the tag is refused to the monitor (a permission check of the tool), it reports that and
+pushes nothing else; the owner pushes the tag (`git push origin vX.Y.Z`), and a new brief has the monitor
+watch the run that exists and verify the release.
+
+The tag must point at a commit on `main` whose code `build.yml` passed. The workflow then: reads `CI_MACOS`
+once (the summary of `prepare` names the choice); checks that the tagged commit is on `main`, that
+`build.yml` passed its code (the record of `tools/ci_record.sh`: `build`, or without macOS also
+`build-nomacos`), and the tag against `PACKAGE_VERSION`, the changelog and the book (`prepare`: the PDF title
+and the title page of `doc/SillyDES.pdf` must name the version, read with `pdfinfo` and `pdftotext`); builds
+and tests on each target (`build`: the `ci` preset with `-DSILLYDES_STATIC=ON` on Ubuntu 22.04 and its arm64
+twin, the `universal` preset on macOS, MSVC on Windows x64 and arm64 with `SILLYDES_EXPECT_DIT=1` on arm64),
+checks that the banner names the version, makes the interop files, generates the SBOM with
+`tools/gen_sbom.sh` and names the files after the release; opens the interop files of all binaries on each
+runner, the macOS binary on an arm64 and an Intel Mac (`interop`; without macOS four binaries on four
+runners); attests the build provenance and the SBOM of each binary
 (`attest`, one job per file, `actions/attest` without and with `sbom-path`) and the build provenance
 of the book (`attest-book`); and, when all of that succeeded, writes `SHA256SUMS` over the binaries,
 the SBOMs and the book and runs `gh release create --verify-tag --notes-file` with the
@@ -261,7 +297,7 @@ for its conservative toolchain; the kernel needs only the syscalls the program u
 The runner monitor runs these as part of its brief of section 5; you read the output in its report.
 
 ```sh
-gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 12 assets: 5 binaries, 5 SBOMs, the book, SHA256SUMS
+gh release view vX.Y.Z --json url,assets --jq '.url, (.assets[].name)'   # 12 assets: 5 binaries, 5 SBOMs, the book, SHA256SUMS; without macOS 10
 d=$(mktemp -d) && gh release download vX.Y.Z --dir "$d" && (cd "$d" && sha256sum -c SHA256SUMS)
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes                                              # build provenance
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes --predicate-type https://cyclonedx.org/bom   # SBOM
@@ -281,7 +317,7 @@ git hash-object "$d/sillydes-X.Y.Z-book.pdf"
 git rev-parse vX.Y.Z:doc/SillyDES.pdf                                    # the same hash, three times
 ```
 
-Do the two attestation commands for each of the five binaries, or at least for one per system.
+Do the two attestation commands for each of the five binaries (four without macOS), or at least for one per system.
 A release has two attestations for each binary. Without a predicate type `gh` checks the build
 provenance; the SBOM attestation needs its type named. Releases 5.1.1 and 5.2.0 have the SBOM
 attestation only, so for them the first command ends in `HTTP 404`, which says nothing about the
@@ -295,8 +331,9 @@ was added, and that the book at the tag has the version of the release. Clean up
 
 - **Fails before the release is created** (the `publish` job creates it; `attest` may already have
   attested files of a release that never appears, which is harmless): nothing is published.
-  If the cause is the commit (tests, version mismatch), delete the tag, fix and re-tag:
-  `git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`, then repeat from step 3/4.
+  If the cause is the commit (tests, version mismatch), delete the tag (`git push origin
+  :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`, by a brief for the monitor), fix it with a normal commit on a
+  branch and start again at section 3, step 7.
   If the cause is infrastructure, the failed jobs are run again (`gh run rerun <id> --failed`): the
   runner monitor does that by its rule for runners that do not come, or on a brief that names the run.
 - **Release already exists** (even a bad one): never move or reuse the tag; users may have the files.

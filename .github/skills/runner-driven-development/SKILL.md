@@ -1,20 +1,63 @@
 ---
 name: runner-driven-development
-description: Develop and verify SillyDES changes that can only be tested on Windows, macOS or other CI runners, or that touch the platform layer, the AES instructions of the CPU, memory hygiene, process or build hardening, the residue scan, the phrase rules, the CI workflows or the CMake build. Use when editing src/platform_*.cpp, src/aes_x86.cpp, src/aes_arm.cpp, test/test_os_*.cpp, cmake/, CMakeLists.txt, .github/workflows/, or when a CI job fails on one system only. Gives the branch-and-local-check loop, the runner monitor (a subagent on a small model such as Claude Haiku that alone pushes, starts and watches GitHub Actions runs and reports the result), the cost rules, the local checks that exist, how to handle flaky or CPU-dependent results, the changes that need extra care, and which documents to update.
+description: Push to GitHub and start, watch and read runs of the SillyDES workflows (build, constant-time, unicode, release) on their Linux, macOS and Windows runners (x86-64 and arm64), and develop changes that can only be verified there. Use before any git push, any tag, any run of a workflow in .github/workflows (a push that starts build.yml, a release dry run or a release), when editing a workflow, src/platform_*.cpp, src/aes_x86.cpp, src/aes_arm.cpp, test/test_os_*.cpp, cmake/, CMakeLists.txt or CMakePresets.json, when macOS or Windows code has to be verified, or when a run fails. Gives the split between the model that writes the code and the runner monitor (a subagent on a small model such as Claude Haiku that alone pushes, starts and watches runs and reports the result), the local check list, the cost rules, the brief, the rules and commands of the monitor, the changes that need extra care, and which documents to update.
 ---
 
-# Working with CI runners
+# Working with the runners
 
-Windows and macOS (and arm64, s390x) code cannot be run on the usual development machine, and a
-runner result is the only result that counts for it. There is no Wine, osxcross or cross-compiled run
-used as a test, here or in CI. The code for the AES instructions of the CPU is of that kind:
-`src/aes_x86.cpp` (AES-NI) and `src/aes_arm.cpp` (ARMv8 Cryptography Extensions) run only on a CPU of
-their architecture, the arm64 one on macOS and Windows only on a runner, and the CI job `portable-aes`
-is where the portable AES runs the whole suite. This skill is the loop that works. The knowledge behind
-it is in the repository, not here:
+SillyDES has four workflows, on Linux, macOS and Windows runners of both architectures, with pinned labels:
 
-- [TESTING.md](../../../TESTING.md): what is tested, the rules for writing a test, the residue scan, the
-  runner facts, what cannot be verified;
+| Workflow | Starts on | Jobs | Runners |
+|---|---|---|---|
+| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 22: gate, Linux gcc and clang, arm64, static (2, on Ubuntu 22.04 as in the release), portable AES, sanitizers, s390x under QEMU, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record; without macOS (`CI_MACOS`) 18, interop 5 x 5 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [constant-time.yml](../../workflows/constant-time.yml) | a push of a branch that changes the code it checks; by hand | 21: gate, Valgrind (2 architectures x 2 compilers x 3 levels, Linux), timing (6), sanitizers on macOS arm64, record; without macOS 18 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [unicode.yml](../../workflows/unicode.yml) | a push of a branch that changes the text code or its tables; by hand | 1 | `ubuntu-24.04` |
+| [release.yml](../../workflows/release.yml) | a tag `vX.Y.Z` (the release); by hand (a dry run that publishes nothing) | prepare, build (5), interop (6: the universal macOS binary on both Macs), attest (5), attest-book, publish; without macOS 4, 4 and 4 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+
+What starts what:
+
+| Push | Runs |
+|---|---|
+| documents only (`*.md`, `.github/skills/`, `.claude/`, `doc/`, `LICENSE`) | nothing |
+| code on a branch | `build.yml`, and `constant-time.yml` and `unicode.yml` when it changes their files |
+| a merge into `main` of a branch that passed | the job gate of `build.yml` and `constant-time.yml`, which skips the rest (the code passed before); `unicode.yml` when the merge changes its files |
+| a tag `vX.Y.Z` | `release.yml` only, which publishes only code that `build.yml` passed |
+
+The skip is the record of `tools/ci_record.sh`: a run of `build.yml` or `constant-time.yml` whose jobs all
+pass leaves an artifact `ci-pass-<workflow>-<fingerprint>` (kept 90 days), the fingerprint being the
+SHA-256 of every file of the commit but the documents and the book (`src/version.h` and the workflows
+included). The job gate of a later run looks for it; a run started by hand runs everything. So code goes to
+a branch first and is merged when it passed; a commit made on `main` is code that no run has passed, and
+costs a whole run.
+
+**With or without macOS.** The repository variable `CI_MACOS` switches the macOS jobs of all three
+workflows: in `build.yml` the macOS builds and their two interop runners (the interop is then 5 x 5), in
+`constant-time.yml` the timing test on both Macs and `sanitize-macos`, in `release.yml` the macOS binary
+(the release then has four binaries and four SBOMs besides the book, and its notes say so). Unset or
+anything but `false`: with macOS. The input `macos` of a run started by hand
+(`gh workflow run <workflow> -f macos=false`) overrides it. The gate decides once, and a rerun keeps its
+decision. A run without macOS leaves the record `<workflow>-nomacos`; a run without macOS accepts either
+record, a run with macOS and a release with macOS only the record of a run with macOS. Before every
+hand-off of a push or a tag, ask the owner "with or without macOS?": code that touches macOS (`__APPLE__`,
+the platform layer, the presets `universal` and `ci` on a Mac, the macOS parts of the workflows) goes with
+macOS, and so does a release that is to have a macOS binary. The brief carries the answer, and the monitor
+sets the variable before it pushes.
+
+Windows and macOS code cannot be run on the local machine, and a runner result is the only result that
+counts for it. There is no Wine or osxcross run used as a test, here or in CI: macOS code runs and compiles
+only on the macOS runners (the local machine has no macOS SDK), and Windows code runs only on the Windows
+runners; on the local machine the preset `mingw-x86_64` compiles and links it, and that is all. Linux on
+arm64 and on s390x (big endian) run locally under QEMU user mode (the presets `arm64` and `s390x`). The code
+for the AES instructions of the CPU is of the first kind on macOS and Windows: `src/aes_x86.cpp` (AES-NI)
+and `src/aes_arm.cpp` (ARMv8 Cryptography Extensions) run only on a CPU of their architecture, and the build
+`portable` (CI: `portable-aes`) is where the portable AES runs the whole suite. Every other check runs on
+the local machine first: [TESTING.md](../../../TESTING.md) section 1 has the list, `tools/check_local.sh`
+runs it in parallel, and it passes before anything goes to a runner. The release itself is the
+make-release skill ([../make-release/SKILL.md](../make-release/SKILL.md)). The knowledge behind this loop
+is in the repository, not here:
+
+- [TESTING.md](../../../TESTING.md): what is tested, the local check list, the rules for writing a test,
+  the residue scan, the runner facts, what cannot be verified;
 - [STRUCTURE.md](../../../STRUCTURE.md) sections 11 and 12: the platform layer, per-system pitfalls
   (the AES instructions of the CPU among them), the memory and process hardening design;
 - [SECURITY.md](../../../SECURITY.md): the threat model and the list of what is unverified.
@@ -25,66 +68,73 @@ Read the section that matches the file you are about to change before you change
 
 Waiting for a runner is the expensive part of this work when the model that writes the code does it:
 every look at a queue is a turn of that model. So the work is split. The split holds in every session,
-also when this skill is not loaded: [.github/copilot-instructions.md](../../copilot-instructions.md) has
-the same rule. Keep the two in step.
+also when this skill is not loaded: [.github/copilot-instructions.md](../../copilot-instructions.md), which
+GitHub Copilot reads and Claude Code imports through `CLAUDE.md`, has the same rule. Keep the two in step.
 
 - **The model that writes the code** changes files, runs the local checks, commits locally, writes the
   brief for the monitor, and reads the monitor's report. It does not run `git push`, `gh workflow run`,
   `gh run watch`, `gh run list`, `gh run view`, `gh run rerun` or `gh run cancel`, and it does not wait:
   after the hand-off it does other local work or ends its turn, and reads the report once, when the
-  notification of the monitor arrives. One look at a run that has finished (the pre-flight check of the
-  make-release skill) is not waiting and needs no monitor.
+  notification of the monitor arrives. One look at a run that has finished is not waiting and needs no
+  monitor.
 - **The runner monitor** is a subagent on a small model. It alone pushes, starts, watches, restarts and
-  cancels runs, and it returns a short report. In Copilot it is the `task` tool with `agent_type: task`,
-  `model: claude-haiku-4.5` and `mode: background`; in another tool, the cheapest model that can run
-  shell commands. This skill is the instruction to name that model.
+  cancels runs, and it returns a short report. In GitHub Copilot it is the `task` tool with
+  `agent_type: general-purpose`, `model: claude-haiku-4.5` and `mode: background`; in Claude Code the
+  `Agent` tool with `subagent_type: general-purpose` and `model: haiku`, which runs in the background; in
+  another tool, the cheapest model that can run shell commands. This skill is the instruction to name that
+  model.
 - **No small model at hand:** nothing is pushed and no run is started. Say so, and give the owner the
   commands of the monitor section to run.
 
 ## Cost rules
 
-- A run is started only when the owner has asked for a runner result for this change. A push to any
-  branch starts `build` with its 23 jobs, seven of them on macOS runners, so a push is a run.
-- One push for one batch. The local checks of step 2 pass first, and code, tests and documents go in
-  the same push. A second push is for a failure the report shows, not for a tidy-up.
-- One run for one workflow and one commit. A run that a push starts can appear minutes after the push
-  (five and a half minutes, measured on 2026-12-02); a run started by hand in that time is a second run
-  of the same jobs.
-- A whole run is repeated (step 5) only for a result that depends on the CPU or on timing.
-- Every hand-off has a time budget, and the monitor stops at it and reports what it has.
+- A push or a run happens only when the owner has asked for it: a push of a branch (which starts
+  `build.yml`, and `constant-time.yml` and `unicode.yml` when it changes their files), a merge into `main`,
+  a dry run of the release workflow, or a release.
+- Code goes to a branch, and to `main` by a merge after the branch passed: `git push origin <branch>:main`
+  (a fast-forward; refused when `main` has moved, and then the branch takes `main` in and runs again). The
+  push of `main` then finds the record of the branch run and skips the jobs. Documents may go to `main`
+  directly: they start nothing.
+- One push for one batch. Every push of code costs the 22 jobs of `build.yml`, four of them on macOS and
+  six on Windows, and up to 21 more of `constant-time.yml`, three of them on macOS: the local check list
+  (`tools/check_local.sh`) passes first, and code, tests and documents go in the same push. A second push
+  is for a failure the report shows, not for a tidy-up. A newer push of a branch cancels the run of the one
+  before.
+- Windows and macOS code that cannot be run locally goes up in a branch `port/<topic>` first, one change of
+  the platform layer at a time; Windows code is compiled with the preset `mingw-x86_64` before the push.
+  macOS code (`__APPLE__`) is first compiled on a runner, so keep it small and behind the platform layer.
+- One run for one commit. A dry run is started once; a run that a tag starts can appear minutes after the
+  push, and a run started by hand in that time is a second run of the same jobs.
+- A whole run is repeated only for a result that depends on the CPU or on timing (the residue scan, the
+  AES instructions of the runner's CPU, the timing test): the brief then asks for two or three attempts
+  and for the conclusion of each, and the log should name the CPU. When failures alternate on one commit,
+  suspect the harness before the program.
+- Every hand-off has a time budget, and the monitor stops at it and reports what it has. The macOS runners
+  are slow and scarce, and every run of `build.yml` and the release, and of `constant-time.yml` when it
+  runs, has macOS jobs: give such a hand-off 90 minutes.
 
 ## The loop
 
-1. **Branch** `port/<topic>` (or `docs/<topic>`), one OS feature per push. Keep Windows and macOS code small and behind the platform layer,
-   so that most of a change compiles here and only the thin OS calls are first compiled on a runner.
-2. **Check locally what can be checked** (all optional tools; skip what is not installed):
-   - `cmake --preset ci && cmake --build --preset ci && ctest --preset ci` (about two minutes; needs 2 GiB free);
-   - the same with `-DSILLYDES_HW_AES=OFF` in a build directory of its own: the portable AES end to end,
-     which is what the CI job `portable-aes` does (every runner has the AES instructions);
-   - the sanitizer build, which is the CI job `sanitize`: `cmake -S . -B build/san -DSILLYDES_SANITIZE=ON -DSILLYDES_WERROR=ON`,
-     build, `ctest` (where Valgrind is installed, `ct_valgrind` fails in this build: Valgrind does not run a program built with ASan);
-   - Windows files compile-only with MinGW: `x86_64-w64-mingw32-g++-posix -std=c++11 -O2 -Wall -Wextra -Werror -Isrc -Itest -c <file>`
-     (it catches 32-bit `long` shifts and warnings; it never runs);
-   - arm64 or s390x (big endian) under QEMU with `g++-aarch64-linux-gnu` or `g++-s390x-linux-gnu`
-     and `QEMU_LD_PREFIX=/usr/<triple>`: configure with `-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=<cpu>
-     -DCMAKE_CXX_COMPILER=<triple>-g++`, run `test_primitives` and the interop files of both formats
-     (TESTING.md section 6);
-   - generators: `-DSILLYDES_REGENERATE_SBOX=ON` target `regenerate_sbox` must change nothing, and
-     `tools/fetch_ucd.sh <dir>` with `-DSILLYDES_REGENERATE_UNICODE=<dir>` target `check_unicode` must pass.
+1. **Branch** `port/<topic>`, `ci/<topic>` or `docs/<topic>`, one change of the platform layer at a time.
+2. **Check locally** what TESTING.md section 1 lists, from a clean tree: `tools/check_local.sh`, which also
+   runs the interop of section 6, the s390x build and the MinGW compile of the Windows code. Besides it,
+   by hand when the change touches them: `-DSILLYDES_REGENERATE_SBOX=ON` target `regenerate_sbox` must
+   change nothing, and `check_design` (TESTING.md section 1) when the design study changes.
 3. **Commit locally and hand the commit to the runner monitor** (next section). The brief names the
-   branch, the commit, the workflows to expect and the lines of the logs that matter. Then stop waiting.
-4. **Read the report once and fix forward** with one commit for what it shows. For something new and
-   unproven, put `--timeout 240` on `ctest` and diagnostics on stderr, and remove both afterwards (a hung
-   experiment holds a runner, and ctest drops stdout when it kills a test).
-5. **Prove it is not luck**, for a result that depends on the CPU or on timing (the residue scan with
-   AVX-512, the timing tests): the brief asks the monitor for two or three attempts of the whole run and
-   for the conclusion of each, and the log should name the CPU. When failures alternate on one commit,
-   suspect the harness before the program.
-6. **Document** (section below) in the same commit as the code. When the whole `build` workflow (and
-   `unicode` or `constant-time` when their paths changed) has passed on the branch and the owner wants the
-   merge: `git merge --ff-only` locally, and a brief for the monitor to push `main`, delete the branch and
-   report CI on `main`.
-7. Commits carry `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
+   branch, the commit, what to do and the lines of the logs that matter. Then stop waiting.
+4. **Read the report once and fix forward** with one commit for what it shows. A test that passes on the
+   local machine and fails on a runner is read in the log of the runner (`ok:`, `info:`, `skipped:`).
+   Which run to read: a test of Linux, macOS or Windows, or of s390x, in `build.yml` (the macOS sanitizers
+   in `constant-time.yml`); files that do not open on another system in its job `interop` (or that of
+   `release.yml` for the release binaries); a branch or address that depends on a secret, or a timing, in
+   `constant-time.yml`; the Unicode tables in `unicode.yml`. For something new and unproven, put
+   `--timeout 240` on `ctest` and diagnostics on stderr, and remove both afterwards (a hung experiment
+   holds a runner, and ctest drops stdout when it kills a test).
+5. **Document** (section below) in the same commit as the change, the book included (the update-book
+   skill).
+6. Commits carry the trailer of the tool that wrote them: `Co-authored-by: Copilot
+   <223556219+Copilot@users.noreply.github.com>` from GitHub Copilot, the `Co-Authored-By: Claude …`
+   trailer that Claude Code gives for its model from Claude Code.
 
 ## The runner monitor
 
@@ -96,67 +146,91 @@ to the subagent together with the rules and the commands below it:
 ```text
 You are the runner monitor for the repository avw1ein/sillydes, in <path of the working tree>.
 Branch: <branch>. Commit: <full hash>, committed locally.
-Do: <push the branch | watch the run that exists | start the release dry run | push main and delete the branch
-     | what the make-release skill gives for a release>.
-Expect these workflows for the commit: <build> <constant-time> <unicode> <release (dry run)>.
-Attempts of the whole run: <1 | 2 | 3>.
+Do: <push <branch> | push <branch>, and when its runs passed merge it (git push origin <branch>:main) |
+     push main (documents only) | watch the run that exists | what the make-release skill gives for a
+     release>.
+macOS: <yes | no>. Before the first push, set the variable: gh variable set CI_MACOS --body <true | false>
+     --repo avw1ein/sillydes, and check it with gh variable get CI_MACOS --repo avw1ein/sillydes.
+Expect these workflows for the commit: <build | build, constant-time, unicode | release (dry run) | release>.
+Watch them with the loop of rule 3: ref <branch | main | vX.Y.Z>, event <push | workflow_dispatch>, want <n>.
+Attempts of the whole run: <1 | 2>.
 In the logs, report every line that matches: FAIL|error|skipped:|info:<|more patterns>.
 Time budget: <60> minutes from now. Follow the rules of the monitor. Change no file and make no commit.
 ```
 
 ### The rules of the monitor
 
-1. Change no file, make no commit, create no tag, and push only what the brief names. `release.yml` is
-   started only as the dry run that the brief asks for (`gh workflow run release.yml --ref <branch>`).
+1. Change no file, make no commit, create no tag, and push only what the brief names. Set `CI_MACOS` only
+   to the value of the brief, before the push, and not while a run of the brief is queued or running. A workflow is
+   started by hand only when the brief asks for it (`gh workflow run release.yml --ref <branch>` for the
+   dry run); the runs that a push starts are not started again by hand.
    A tag is pushed only in a release, when the brief names the tag and says that the owner has given
    the go-ahead (the make-release skill, section 5).
-2. After a push, look for the run of the commit once a minute for at most ten minutes. Start `build` by
-   hand (`gh workflow run build.yml --ref <branch>`) only when none has appeared by then, and if a second
-   run of one workflow for the commit appears later, cancel the later one. One run for one workflow and
-   one commit.
-3. Wait with the loop below: one shell call of at most nine minutes that prints only what changed. Make
-   no other call while it runs.
-4. **Runners that do not come.** The macOS arm64 runners (`macos-26`) can be short ("Due to capacity
-   constraints, jobs targeting macOS arm64 runners may experience longer queue times"), and GitHub cancels
-   a job that no runner took after fifteen to seventeen minutes ("The job was not acquired by Runner of type
-   hosted even after multiple attempts"). There are two cases, and together they restart one run at most
-   twice:
+2. After a push, a dry run or a tag, look for the runs of the expected workflows with the loop of rule 3
+   (a run that a tag or a dry run starts can take a few minutes to appear; give up after ten minutes). If a second run of one workflow for the commit appears, cancel the later one. One run
+   of a workflow for one commit. Watch all expected runs together, to their end.
+3. Wait with the loop below, which watches every expected run at once and ends as soon as all of them are
+   `completed`. Run it as an ordinary shell call in the foreground: never as a background command, and
+   never with a `sleep` of its own beside it. One call lasts at most two minutes, because a tool may move a
+   longer call into the background, and the monitor then waits for a notice that can come long after the
+   runs ended. Make no other call while it runs. When it prints `ALL COMPLETED`, go on with rules 6 and 7
+   at once; when it ends without that, call it again at once with the `idle` it printed. Do not pause
+   between the steps of a brief either: the loop is the only waiting.
+4. **Runners that do not come.** (The loop of rule 3 says `IDLE` for the runs it watches; each run that is
+   not completed then counts as waiting.) The arm64 runners (`ubuntu-*-arm`, `windows-11-arm`, and above all the
+   macOS runners `macos-26` and `macos-15-intel`) can be short, and GitHub cancels a job that no runner
+   took after fifteen to seventeen minutes ("The job was not acquired by Runner of type hosted even after
+   multiple attempts"). Together the two cases restart one run at most twice:
    - **The run waits.** When the loop reports `IDLE` (the run has had no job in progress for ten
      minutes), cancel the run, wait until it is `completed`, and restart what did not run:
-     `gh run rerun <id> --failed`. A run in which a job is in progress is left alone, also when other
-     jobs are queued.
-   - **GitHub cancelled the job.** While other jobs of the run are in progress the loop does not report
-     `IDLE`, and GitHub cancels the job that waits; the run then ends as `failure` although no program
-     failed. When a run is `completed` without success, look at every job that did not succeed. If each
-     of them is `cancelled`, ran no step and carries the annotation "The job was not acquired by Runner
-     of type hosted", restart them with `gh run rerun <id> --failed` and go back to the loop. A job with
-     the conclusion `failure`, or a cancelled job that ran steps, is a result: it is not restarted, and
-     rule 6 reads it.
+     `gh run rerun <id> --failed`. A run in which a job is in progress is left alone.
+   - **GitHub cancelled the job.** When a run is `completed` without success, look at every job that did
+     not succeed. If each of them is `cancelled`, ran no step and carries the annotation "The job was not
+     acquired by Runner of type hosted", restart them with `gh run rerun <id> --failed` and go back to the
+     loop. A job with the conclusion `failure`, or a cancelled job that ran steps, is a result: it is not
+     restarted, and rule 6 reads it.
 5. Stop at the time budget, whatever the state, and leave the run as it is.
 6. When a run is `completed`, read the logs: for every job the lines that match the patterns of the
    brief, and for every failed job the last 60 lines of `--log-failed`.
 7. Report and end. The report is the conclusion of each run and attempt, one line for each job that did
-   not succeed (with its annotation when rule 4 read it), the matched lines grouped by job with equal lines counted, the tails of the failed jobs,
-   the restarts made and why, and what was still queued or running at the end. No advice and no fixes.
+   not succeed (with its annotation when rule 4 read it), the matched lines grouped by job with equal lines
+   counted, the tails of the failed jobs, the restarts made and why, and what was still queued or running at
+   the end. No advice and no fixes.
 
 ### The commands of the monitor
 
 ```sh
-git push -u origin <branch>
+git push origin <branch>                               # a branch
+git push origin <branch>:main                          # the merge of a branch that passed (a fast-forward)
+gh workflow run release.yml --ref main                 # the dry run, only when the brief asks for it
+gh workflow run release.yml --ref main -f macos=false  # the same without macOS, when the brief says macOS: no
+gh variable set CI_MACOS --body false --repo avw1ein/sillydes   # macOS: no (true for yes), before the push
+gh variable get CI_MACOS --repo avw1ein/sillydes
 sha=$(git rev-parse HEAD)
-gh run list --limit 12 --json databaseId,workflowName,headSha,event,status \
-  --jq ".[] | select(.headSha == \"$sha\") | \"\(.databaseId) \(.workflowName) \(.event) \(.status)\""
+gh run list --commit "$sha" --limit 20 --json databaseId,workflowName,event,status \
+  --jq '.[] | "\(.databaseId) \(.workflowName) \(.event) \(.status)"'""
 
-# The waiting loop. One call lasts at most nine minutes and prints the state when it changes. idle counts
-# the minutes without a job in progress; start the next call with the value that the last one printed.
-id=<run id>; idle=<0, or the value of the last call>; last=""
-for i in 1 2 3 4 5 6 7 8 9; do
-  now=$(gh run view "$id" --json status,conclusion,jobs --jq '"\(.status) \(.conclusion)", (.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "  \(.status) \(.conclusion) \(.name)")')
-  if [ "$now" != "$last" ]; then date -u +%H:%M:%SZ; echo "$now"; last=$now; fi
-  case "$now" in completed*) break ;; esac
-  case "$now" in *"  in_progress "*) idle=0 ;; *) idle=$((idle + 1)) ;; esac
-  if [ "$idle" -ge 10 ]; then echo "IDLE"; break; fi
-  sleep 60
+# The waiting loop, in the foreground (rule 3). It watches every run of the commit that the push, the dry
+# run or the tag started (ref: the branch, main or the tag; event: push, or workflow_dispatch for a dry
+# run), prints the state when it changes, and ends with ALL COMPLETED when the expected number of runs is
+# there and all are completed, after two minutes (call it again), or with IDLE when no job of them has been
+# in progress for ten minutes. idle: the time (seconds since 1970) since which no job has been in progress;
+# 0 in the first call, then the value that the last call printed.
+sha=<full hash>; ref=<branch, main or tag>; event=<push | workflow_dispatch>; want=<number of expected runs>
+idle=<0, or the value of the last call>; last=""
+for i in 1 2; do
+  runs=$(gh run list --commit "$sha" --branch "$ref" --event "$event" --limit 20 \
+    --json databaseId,workflowName,status,conclusion --jq '.[] | "\(.workflowName) \(.databaseId) \(.status) \(.conclusion)"' | sort)
+  if [ "$runs" != "$last" ]; then date -u +%H:%M:%SZ; echo "$runs"; last=$runs; fi
+  open=$(echo "$runs" | awk 'NF && $3 != "completed" { print $2 }')
+  if [ -z "$open" ] && [ "$(echo "$runs" | grep -c .)" -ge "$want" ]; then echo "ALL COMPLETED"; break; fi
+  busy=0
+  for id in $open; do
+    busy=$((busy + $(gh run view "$id" --json jobs --jq '[.jobs[] | select(.status == "in_progress")] | length')))
+  done
+  if [ "$busy" -gt 0 ]; then idle=0; elif [ "$idle" = 0 ]; then idle=$(date +%s); fi
+  if [ "$idle" != 0 ] && [ $(( $(date +%s) - idle )) -ge 600 ]; then echo "IDLE"; break; fi
+  [ "$i" = 2 ] || sleep 60
 done
 echo "idle=$idle"
 
@@ -180,8 +254,34 @@ gh api repos/avw1ein/sillydes/actions/runs/<id>/attempts/<n> --jq .conclusion   
 gh api repos/avw1ein/sillydes/actions/jobs/<jobid>/logs --allow-escape-sequences | tr -d '\033' \
   | grep -E "FAIL|error|skipped:|info:" | sed 's/^[0-9T:.-]*Z //' | sort | uniq -c
 gh run view <id> --log-failed | tail -n 60
-gh run download <id> --dir <directory outside the working tree>               # the artifacts of a release dry run
+gh run download <id> --dir <directory outside the working tree>               # the artifacts of a dry run
 ```
+
+## Changes to the workflows
+
+- Actions are pinned to commit hashes, with the version in a comment.
+- The labels are pinned, never `*-latest` for a build: `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
+  release builds and the same builds in `build.yml` (the static binaries carry the glibc of Ubuntu 22.04),
+  `ubuntu-24.04` and `ubuntu-24.04-arm` for the other Linux jobs of `build.yml`, `constant-time.yml` and
+  `unicode.yml`, `macos-26` (arm64) and `macos-15-intel` for macOS (never `macos-latest`),
+  `windows-2025-vs2026` and `windows-11-arm` for Windows, `ubuntu-latest` for the jobs that build nothing
+  (gate, record, and those of `release.yml` that only attest or publish). They change on purpose by the
+  procedure in TESTING.md section 7, in every workflow at once.
+- The Linux builds are those of the local check list (the presets, Ninja, `ctest --parallel`); the macOS
+  builds are the preset `universal` with Apple clang, and the preset `ci` for the sanitizers (Ninja from
+  Homebrew when the image lacks it); the Windows builds are MSVC (`cmake -S . -B build -DSILLYDES_WERROR=ON`,
+  `--config Release`) and, in `build.yml`, MinGW in MSYS2 UCRT64; the s390x build is the preset `s390x`.
+  No other workflow is added without the owner.
+- The five builds of the release are in `build.yml` with the commands of `release.yml`; a change to one is
+  made in both.
+- Every job of `build.yml` and `constant-time.yml` but the gate needs the gate and runs only when it says
+  so, and the job record needs every job. A macOS job runs only when the output `macos` of the gate (of
+  `prepare` in `release.yml`) is `true`; a job that needs a macOS job checks the results of its needs and
+  counts a skipped macOS job as passed only when that output is `false`. The runner lists that depend on
+  macOS (interop, timing, the release targets) are made by the gate as JSON. The paths-ignore of
+  `build.yml` and the documents of `tools/ci_record.sh` are the same list.
+- A change to `release.yml` is tried with its dry run before the next tag; a change to the others with the
+  run that their next push starts.
 
 ## Changes that need extra care
 
@@ -207,17 +307,13 @@ gh run download <id> --dir <directory outside the working tree>               # 
 - **`src/aes.cpp`, `src/aes_x86.cpp`, `src/aes_arm.cpp`, `cpu_has_aes()`, the AES part of `CMakeLists.txt`:**
   the portable code and the AES instructions must give the same bytes on every system (`primitives`
   compares them, and logs which one the program uses). The compiler flag for the instructions stays on
-  the one file (STRUCTURE.md section 11.3). Read the jobs `portable-aes`, `windows-arm64`, `macos`
+  the one file (STRUCTURE.md section 11.3). Read the jobs `portable-aes`, `windows-msvc` (arm64), `macos`
   (`universal` builds both files) and `big-endian` (no AES instructions: the portable code on a
   big-endian CPU), and the `constant-time` workflow, which starts on `src/aes*`.
 - **`platform_*.cpp`:** no OS header and no stdio outside the platform layer; every hardening call best
   effort and silent; check STRUCTURE.md section 11.3 for the pitfalls of the system you touch.
 - **A new test:** follow TESTING.md section 2 (loud skip, a control, ASCII source, bytes from C++, XOR tamper,
   shared buffer in timing tests, an independent source for expected values).
-- **Workflows:** actions are pinned to commit hashes; Linux release builds are static (`-DSILLYDES_STATIC=ON`) on `ubuntu-22.04`; the Windows
-  and macOS labels are pinned (`windows-2025-vs2026`, `macos-26`; never `windows-latest` or `macos-latest`) and
-  changed on purpose by the procedure in TESTING.md section 7, in every workflow at once; a release is tried with the workflow's dry
-  run before a tag, which the runner monitor starts when the brief asks for it.
 - **A claim about a system you cannot run** (a debugger is refused, a dump excludes a block) is not a result.
   Add it to the unverified list in SECURITY.md and TESTING.md section 8 instead, or build the experiment
   with a control, as `PT_DENY_ATTACH` was tried and dropped when the control was refused too.
@@ -228,9 +324,14 @@ gh run download <id> --dir <directory outside the working tree>               # 
   9 (error 7 and the others) when behaviour a user sees changes.
 - SECURITY.md: what is protected, what is not, what is unverified.
 - STRUCTURE.md: sections 2, 11 and 12 when the platform layer or the hardening changes.
-- TESTING.md: the test and job tables, new rules and findings.
+- TESTING.md: the test and job tables and the local check list (section 1), the runner facts (section 7),
+  new rules and findings; and the table at the head of this skill.
 - ANALYSIS-COMMON.md: section 8 (per-system hygiene, resource check, constant-time verification,
   measurements). ANALYSIS.md (format 5.3.0) and ANALYSIS-5.2.0.md (format 5.2.0): section 14 (experiments).
+- The make-release skill and STRUCTURE.md section 10 ("Making a release"), which say what the release
+  workflow does; README.md section 1 and SECURITY.md ("Verifying a download") when the files of a release
+  or their attestations change.
 - CHANGELOG.md: under `[Unreleased]`; the release entry later begins with a bold line saying whether the
   file format changed.
+- The book: every changed section of a document in its chapter in doc/book (the update-book skill).
 - Memories: only durable facts (commands, conventions), and replace outdated ones.

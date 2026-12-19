@@ -35,6 +35,20 @@ option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): th
 option(SILLYDES_BOOK "Add the targets book, which builds doc/SillyDES.pdf from the manuscript in doc/book (needs pandoc and LuaLaTeX), and book_check, which lists the sections of the documents that changed since the book was written (doc/README.md)" OFF)
 set(SILLYDES_REGENERATE_UNICODE "" CACHE PATH
     "Directory with the Unicode data files of the pinned version (tools/fetch_ucd.sh fills it); adds the targets regenerate_unicode and check_unicode and the test unicode_check")
+option(SILLYDES_BIG_ENDIAN_TEST "Test build for Linux on s390x, a big-endian CPU, under QEMU user mode (the preset s390x): the program, the unit tests and the interop test against a little-endian build only. Not a target of a release" OFF)
+set(SILLYDES_INTEROP_PEER "" CACHE PATH "With SILLYDES_BIG_ENDIAN_TEST: the build directory of a little-endian build (build/ci) whose program the interop test exchanges files with")
+
+if(SILLYDES_BIG_ENDIAN_TEST)
+  include(CheckCXXSourceCompiles)
+  check_cxx_source_compiles("#ifndef __s390x__\n#error not s390x\n#endif\nint main() { return 0; }" SILLYDES_TARGET_S390X)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT SILLYDES_TARGET_S390X)
+    message(FATAL_ERROR "SILLYDES_BIG_ENDIAN_TEST is for Linux on s390x (the preset s390x)")
+  endif()
+  if(NOT SILLYDES_INTEROP_PEER)
+    message(FATAL_ERROR "SILLYDES_BIG_ENDIAN_TEST needs SILLYDES_INTEROP_PEER, the build directory of a little-endian build")
+  endif()
+  set(SILLYDES_HW_AES OFF CACHE BOOL "" FORCE)
+endif()
 
 # -O2 (not -O3), and no -DNDEBUG.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -284,8 +298,8 @@ if(SILLYDES_BOOK)
 endif()
 
 # CycloneDX SBOM of the binary just built; it holds the binary's hash, so it is generated, not committed.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  find_program(SILLYDES_BASH bash)
+find_program(SILLYDES_BASH bash)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT SILLYDES_BIG_ENDIAN_TEST)
   if(SILLYDES_BASH)
     add_custom_target(sbom
       COMMAND ${CMAKE_COMMAND} -DTOOL=${SILLYDES_BASH} -DCXX=${CMAKE_CXX_COMPILER}
@@ -297,7 +311,22 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endif()
 endif()
 
-if(SILLYDES_BUILD_TESTS)
+if(SILLYDES_BUILD_TESTS AND SILLYDES_BIG_ENDIAN_TEST)
+  # s390x (TESTING.md section 1): the unit tests, and files of both formats exchanged with a
+  # little-endian build. The end-to-end test is not run: QEMU does not hold a child to an address-space
+  # limit, and the residue scan reads little-endian marks.
+  enable_testing()
+  add_executable(test_primitives test/test_primitives.cpp test/text_reference.cpp ${SILLYDES_TEST_OS_SOURCE})
+  target_link_libraries(test_primitives PRIVATE sillydes_core)
+  add_test(NAME primitives COMMAND test_primitives)
+  add_executable(test_e2e test/test_e2e.cpp ${SILLYDES_TEST_OS_SOURCE})
+  target_link_libraries(test_e2e PRIVATE sillydes_core)
+  add_test(NAME interop
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DDIR=${CMAKE_BINARY_DIR}/interop
+            -DSELF_E2E=$<TARGET_FILE:test_e2e> -DSELF_EXE=$<TARGET_FILE:sillydes> -DSELF_LABEL=s390x
+            -DPEER_E2E=${SILLYDES_INTEROP_PEER}/test_e2e -DPEER_EXE=${SILLYDES_INTEROP_PEER}/sillydes -DPEER_LABEL=linux-x64
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/interop_test.cmake)
+elseif(SILLYDES_BUILD_TESTS)
   enable_testing()
 
   add_executable(test_primitives test/test_primitives.cpp test/text_reference.cpp ${SILLYDES_TEST_OS_SOURCE})
@@ -314,7 +343,8 @@ if(SILLYDES_BUILD_TESTS)
     add_test(NAME hardening
       COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:sillydes> -DCOMPILER_ID=${CMAKE_CXX_COMPILER_ID}
               "-DARCHS=${CMAKE_OSX_ARCHITECTURES}" -DSIGNED=${SILLYDES_CODESIGN} -DSTATIC=${SILLYDES_STATIC}
-              -DBTI=${SILLYDES_BTI} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_hardening.cmake)
+              -DBTI=${SILLYDES_BTI} -DREADELF=${CMAKE_READELF} -DOBJDUMP=${CMAKE_OBJDUMP}
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_hardening.cmake)
   endif()
   # End-to-end tests: the real binary, on every OS the same way.
   add_executable(test_e2e test/test_e2e.cpp ${SILLYDES_TEST_OS_SOURCE})
@@ -323,8 +353,9 @@ if(SILLYDES_BUILD_TESTS)
     target_compile_options(test_e2e PRIVATE /wd4456)
   endif()
   set(SILLYDES_E2E_ARGS $<TARGET_FILE:sillydes> ${CMAKE_CURRENT_SOURCE_DIR})
-  if(SILLYDES_SANITIZE)
-    # The sanitizers reserve address space (a limit would stop them).
+  if(SILLYDES_SANITIZE OR CMAKE_CROSSCOMPILING)
+    # The sanitizers reserve address space (a limit would stop them), and QEMU user mode, which runs
+    # the programs of a cross build, does not hold its guest to the limit.
     list(APPEND SILLYDES_E2E_ARGS --no-address-limit)
   endif()
   if(NOT SILLYDES_SANITIZE)
@@ -347,7 +378,8 @@ if(SILLYDES_BUILD_TESTS)
       endif()
     endif()
     list(APPEND SILLYDES_E2E_ARGS --scan-exe $<TARGET_FILE:sillydes_scan>)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT SILLYDES_STATIC)
+    # The preload library is shown a shell of the build machine as its control, so not in a cross build.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT SILLYDES_STATIC AND NOT CMAKE_CROSSCOMPILING)
       add_library(residue_scan SHARED test/residue_scan.cpp test/residue_core.cpp)
       set_target_properties(residue_scan PROPERTIES PREFIX "" SUFFIX ".so" POSITION_INDEPENDENT_CODE ON)
       list(APPEND SILLYDES_E2E_ARGS --scan-lib $<TARGET_FILE:residue_scan>)
@@ -355,11 +387,13 @@ if(SILLYDES_BUILD_TESTS)
   endif()
   add_test(NAME e2e COMMAND test_e2e ${SILLYDES_E2E_ARGS})
 
-  # Constant-time check with Valgrind's Memcheck (ctgrind style, TESTING.md section 5); needs valgrind.
+  # Constant-time check with Valgrind's Memcheck (ctgrind style, TESTING.md section 5); needs valgrind
+  # on the machine the program is built for, so not in a cross build, and a binary without the
+  # sanitizers, whose runtime Valgrind cannot run.
   find_program(SILLYDES_VALGRIND valgrind)
   include(CheckIncludeFileCXX)
   check_include_file_cxx(valgrind/memcheck.h SILLYDES_HAVE_MEMCHECK_H)
-  if(SILLYDES_VALGRIND AND SILLYDES_HAVE_MEMCHECK_H AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(SILLYDES_VALGRIND AND SILLYDES_HAVE_MEMCHECK_H AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT SILLYDES_SANITIZE)
     add_executable(ct_valgrind test/ct_valgrind.cpp)
     target_link_libraries(ct_valgrind PRIVATE sillydes_core)
     add_test(NAME ct_valgrind COMMAND ${SILLYDES_VALGRIND} --error-exitcode=99 --exit-on-first-error=no -q $<TARGET_FILE:ct_valgrind>)
@@ -372,13 +406,14 @@ if(SILLYDES_BUILD_TESTS)
     add_executable(ct_timing test/ct_timing.cpp ${SILLYDES_TEST_OS_SOURCE})
     target_link_libraries(ct_timing PRIVATE sillydes_core)
     add_test(NAME ct_timing COMMAND ct_timing ${SILLYDES_TIMING_SCALE})
-    set_tests_properties(ct_timing PROPERTIES LABELS constant-time)
+    # Measures time: nothing else of this build runs beside it (ctest -j).
+    set_tests_properties(ct_timing PROPERTIES LABELS constant-time RUN_SERIAL TRUE)
   endif()
 
   # The disassembly gate: conditional branches per function, enforced for the branch-free ones.
   if(SILLYDES_BASH AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME ct_branches COMMAND ${SILLYDES_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ct_branches.sh $<TARGET_FILE:sillydes>)
-    set_tests_properties(ct_branches PROPERTIES LABELS constant-time)
+    set_tests_properties(ct_branches PROPERTIES LABELS constant-time ENVIRONMENT "OBJDUMP=${CMAKE_OBJDUMP}")
   endif()
 
   if(SILLYDES_REGENERATE_UNICODE)

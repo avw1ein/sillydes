@@ -2,9 +2,9 @@
 
 The parts before this one say what the program promises (@part:program and @ch:threat-model), give the cryptographic reasoning ([@ch:attacker; @ch:argument] for what holds for both formats, @ch:aes-core for format 5.3.0 with its AES-128 layers and @ch:des-core for format 5.2.0 with its DES layers), and describe the layout of the code (@part:implementation). This part has one chapter, and it says what is tested, how, why each test is built the way it is, and what the tests cannot show.
 
-The program reads and writes both formats, and the tests run both: what is said below of a test holds for both formats unless one is named.
+The program reads and writes both formats, and the tests run both: what is said below of a test holds for both formats unless one is named. Everything is built and tested on the local machine first: Linux on x86-64 natively, Linux on arm64 and on s390x (big endian) as cross builds under QEMU user mode, and the Windows code compiled and linked with MinGW-w64; `tools/check_local.sh` runs all of it at once. Then the GitHub workflows run it on Linux, macOS and Windows runners of both architectures (@sec:te-7); Windows and macOS code runs only there, and the macOS code is compiled there too, since the local machine has no macOS SDK.
 
-The chapter begins with what runs, the tests and the jobs of the continuous integration (@sec:te-1), and with the rules for writing a test (@sec:te-2). Four sections follow on particular tests: the memory residue scan (@sec:te-3), the tests with a terminal and with the Windows shells (@sec:te-4), the verification of constant time (@sec:te-5) and the interchange of files between the systems (@sec:te-6). @Sec:te-7 is about the results that GitHub's runners give, how to read them, and who starts and watches a run: a person, or for an AI assistant the runner monitor. @Sec:te-8 lists what the tests cannot show.
+The chapter begins with what runs, the tests, the local check list and the jobs of the continuous integration (@sec:te-1), and with the rules for writing a test (@sec:te-2). Four sections follow on particular tests: the memory residue scan (@sec:te-3), the tests with a terminal and with the Windows shells (@sec:te-4), the verification of constant time (@sec:te-5) and the interchange of files between the systems (@sec:te-6). @Sec:te-7 is about the results that GitHub's runners give, how to read them, and who starts and watches a run: a person, or for an AI assistant the runner monitor. @Sec:te-8 lists what the tests cannot show.
 
 Everything here was learned the hard way; the rules for writing a test (@sec:te-2) and the findings that shaped the program (in @sec:te-3) are the
 part to read before changing a test, a platform file or a workflow.
@@ -14,14 +14,26 @@ part to read before changing a test, a platform file or a workflow.
 The tests are built and run with these commands:
 
 ```sh
-cmake --preset ci && cmake --build --preset ci && ctest --preset ci      # Linux, macOS (preset universal: both slices)
+tools/check_local.sh                                                            # every build of the local check list, at once
+cmake --preset ci && cmake --build --preset ci && ctest --preset ci             # Linux x86-64
+cmake --preset arm64 && cmake --build --preset arm64 && ctest --preset arm64    # Linux arm64: cross build, tests under QEMU
+cmake --preset s390x && cmake --build --preset s390x && ctest --preset s390x    # big endian: after ci, tests under QEMU
+cmake --preset mingw-x86_64 && cmake --build --preset mingw-x86_64              # Windows x86-64: compiled and linked only
+cmake --preset universal && cmake --build --preset universal && ctest --preset universal   # on a Mac: arm64 and x86-64 in one file
 cmake -S . -B build -DSILLYDES_WERROR=ON && cmake --build build --config Release \
   && ctest --test-dir build -C Release --output-on-failure                  # Windows
 ```
 
-The tests need 2 GiB of free memory and take about two minutes (125 s on an Intel Core Ultra 7 265 under
-Linux, nearly all of it `e2e`, which runs the 2 GiB key derivation of a phrase more than twenty times).
-`-V` (the presets do it) puts every `ok:`, `info:` and `skipped:` line in the log.
+The presets build with Ninja on every thread of the machine. The arm64 preset needs the cross compiler and
+QEMU user mode (Debian and Ubuntu: `g++-aarch64-linux-gnu`, `qemu-user` and `qemu-user-binfmt`); its test
+preset sets `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu`. On an arm64 Linux machine the preset `ci` builds and
+tests natively, with everything that x86-64 has. The s390x preset needs `g++-s390x-linux-gnu` and the same
+QEMU, and the `ci` build, whose program it exchanges files with (`SILLYDES_INTEROP_PEER`). The MinGW preset
+needs `g++-mingw-w64-x86-64`; nothing of it runs here (there is no Wine in the check), so the Windows tests
+run on the runners only. The tests of `ci` need 2 GiB of free memory and take about two minutes (125 s on an
+Intel Core Ultra 7 265 under Linux, nearly all of it `e2e`, which runs the 2 GiB key derivation of a phrase
+more than twenty times); `ctest --parallel 4` runs the tests of a build side by side. `-V` (the presets do
+it) puts every `ok:`, `info:` and `skipped:` line in the log.
 
 Each test is given with its source and with what it proves.
 
@@ -34,26 +46,75 @@ Each test is given with its source and with what it proves.
 - **`unicode_check`**, in `test/unicode_conformance.cpp`. Option `-DSILLYDES_REGENERATE_UNICODE=<dir>` after `tools/fetch_ucd.sh <dir>`: the committed tables are what the generator makes of the data files, and the complete `NormalizationTest.txt` passes through the program's own normaliser, with every result equal to that of the plain normaliser of the tests, for the file, for every code point and for 20000 random strings and 20000 random lines (about three minutes on a desktop PC, seven to nine on a runner).
 - **`analysis_check`**, in `tools/core_structure.cpp`, `tools/core_model.cpp`, `tools/core_scale.cpp`, `tools/aes_structure.cpp`. Option `-DSILLYDES_ANALYSIS_TOOLS=ON` (target `check_analysis`): the measurements on the bare cores of both formats. They test the analysis, not the program. Format 5.2.0, behind [@sec:a52-6-2; @sec:a52-12-4]: `core_structure` follows two texts through the real DES layers and must see the two halves of a word on separate branches up to the input of layer 6, with a pair that must not show it as control; it must also see that two texts which agree in the words p and p ^ 2 at the input of layer 6 agree in exactly those two ciphertext words; and its walk must equal `encrypt_block`. `core_model` enumerates a whole structure in a model with 16-bit words and must find the predicted rates of equal words and of pairs of texts that agree in two ciphertext words, with random texts as control; it tries every guess of a small keyed first layer, and repeats the guesses with a part of the layer cipher's table known and more texts. `core_scale` counts the pairs that agree in two ciphertext words with 24-bit and 32-bit words and must find the same law. Format 5.3.0, behind @sec:a53-6-2: `aes_structure` follows texts through the seven layers with the project's `Aes128`, its own copy of the quarter shuffle and its own whitening, on 400 random instances for each fact. A pair made with the key of layer 0 and one word of the first whitening block, whose outputs of layer 0 differ in one piece, must differ at the input of layers 0 to 6 in 1 1 4 4 4 4 4 words and 4 1 4 16 16 16 16 pieces; two texts whose outputs of layer 5 agree in piece p of word v ^ p for every p, and nowhere else, must agree in the ciphertext word v only; two words of a layer with equal AES inputs must have equal outputs. Each has a control that must not show it, the walk must equal `encrypt_block`, and `decrypt_block` must give the plaintext back. About twenty seconds and about 300 MB of memory, nearly all for the tools of format 5.2.0 (`aes_structure` takes a tenth of a second); the figures are the same on every system.
 - **`check_design` (a target, not a test)**, in `tools/mix_chain.cpp`, `tools/mix_shared.cpp`, `tools/mix_integral.cpp`, `tools/mix_linear.cpp`, `tools/mix_keys.cpp`, `tools/mix_model.cpp`, with `tools/mix_study.h`. Option `-DSILLYDES_ANALYSIS_TOOLS=ON`, then `cmake --build <dir> --target check_design`: the design study for format 5.3.0, run in the order of the list. It compares three keyless mixings between the layers (the nibble swap of format 5.2.0 on words, the quarter shuffle, an XOR of words) on a block of four words for 2 to 10 layers, with every layer cipher call modelled as a random permutation; no AES and no code of the program is used. `mix_chain` derives the exact chain for two texts and from it the data to tell the core from a random permutation, key recovery through the first and the last layer and the linear approximations with equal masks, and prints the bounds of the cascade theory; `mix_shared` has the exact chain for the XOR word mix with one permutation for a layer; `mix_integral` runs integral structures; `mix_linear` and `mix_keys` count the linear approximations and the key recovery in scaled models; `mix_model` counts the rates of the chain with words of 4, 8 and 12 bits. Each one fails when a result is not the figure written down in its `main` or leaves its range. About three and a half minutes, most of it `mix_model`, `mix_integral` and `mix_linear`. Not part of `check_analysis`, and neither of the two runs in CI.
-- **interop**, in `test_e2e --interop-make/--interop-check`. Files of both formats made by every system's build open on every other (@sec:te-6).
+- **interop**, in `test_e2e --interop-make/--interop-check`. Files of both formats made by every system's build open on every other: locally x86-64 and arm64, and s390x and x86-64 (the test `interop` of the preset `s390x`, `cmake/interop_test.cmake`); on the runners Linux, macOS and Windows on both architectures, and s390x (@sec:te-6).
+
+The local check list. Each line is one build in a directory of its own under `build/`; all of them must
+pass before a commit that touches the code, the build or the tests, and before a release. A skipped part
+must be one that the list of expected skips below names for that build.
+
+`tools/check_local.sh` runs the whole list at once, as one pipeline per build
+(configure, build, test), and prints one line per build with its result, its time and its log
+(`build/check/<build>.log`); its exit code is 0 only if every build passed. The compile jobs are shared out
+over the threads of the machine (`--jobs`). A run of `e2e`, of the QEMU builds and of the interop derives keys
+from phrases, 2 GiB of Argon2 each, so such a test run waits for a memory token: there are as many as the
+free memory holds at 2.5 GiB each (`--mem-gib`). The timing test runs last and alone. `--only ci,arm64`
+runs some builds, `--list` names them, `--no-timing` leaves the timing test out. Measured on the local
+machine (an Intel Core Ultra 7 265, 20 threads, 20 GiB free, program 5.3.5): the 20 builds in 550 s, whose own times add up to 3500 s; the `arm64-static` build under QEMU (530 s, its `e2e` the longest test) sets the time, and the timing test adds 20 s at the end. A build
+directory that an older CMake run made with another generator is deleted once (`rm -rf build/<dir>`): the
+presets use Ninja.
+
+- **`ci`, g++**: `cmake --preset ci && cmake --build --preset ci && ctest --preset ci`, and the target `sbom`. The whole suite, warnings are errors.
+- **`clang`, clang++**: `cmake --preset ci -B build/clang -DCMAKE_CXX_COMPILER=clang++ && cmake --build build/clang && ctest --test-dir build/clang --output-on-failure -V`. The other compiler.
+- **`portable`**: `cmake --preset ci -B build/portable -DSILLYDES_HW_AES=OFF`, build, `ctest`. The build without the code for the AES instructions: the bitsliced AES runs the whole suite, end to end and under the residue scan.
+- **`static`**: `cmake --preset ci -B build/static -DSILLYDES_STATIC=ON`, build, `ctest`. The program as it is released, a static PIE; the preloaded scan is left out.
+- **`arm64`**: `cmake --preset arm64 && cmake --build --preset arm64 && ctest --preset arm64`, and the target `sbom`. The arm64 build under QEMU user mode, with `ct_branches` reading the arm64 code with the objdump of the target.
+- **`arm64-static`**: `cmake --preset arm64 -B build/arm64-static -DSILLYDES_STATIC=ON`, build, `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest`. The arm64 release binary.
+- **`s390x`**: `cmake --preset s390x && cmake --build --preset s390x && ctest --preset s390x` (after `ci`). Big endian: `primitives`, and the files of both formats made by this build and by `ci` opened by both (the test `interop`).
+- **`mingw-x86_64`**: `cmake --preset mingw-x86_64 && cmake --build --preset mingw-x86_64`, and the hardening check of `sillydes.exe`. The Windows code compiled and linked with warnings as errors; nothing runs.
+- **`sanitize`**: `cmake --preset ci -B build/sanitize -DSILLYDES_SANITIZE=ON`, build, `ctest`. AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the residue scan and the address-space limit; Valgrind does not run a sanitized binary, so `ct_valgrind` is not built.
+- **`debug`**: `cmake --preset debug && cmake --build --preset debug && ctest --preset debug`. The Debug build: no optimisation, warnings are errors, no `_FORTIFY_SOURCE`.
+- **`ct-*` (six)**: `for cxx in g++ clang++; do for o in 0 2 3; do d=build/ct-$cxx-O$o; cmake --preset ci -B $d -DCMAKE_CXX_COMPILER=$cxx -DSILLYDES_OPT_LEVEL=$o && cmake --build $d && ctest --test-dir $d -L constant-time --output-on-failure -V; done; done`. `ct_valgrind` and `ct_branches` with both compilers at `-O0`, `-O2` and `-O3` (@sec:te-5).
+- **`unicode`**: `tools/fetch_ucd.sh build/ucd && cmake --preset ci -B build/unicode -DSILLYDES_REGENERATE_UNICODE=$PWD/build/ucd`, build, `ctest -R unicode_check`. `check_unicode`: needs the network once, for the files of unicode.org.
+- **`analysis`**: `cmake --preset ci -B build/analysis -DSILLYDES_ANALYSIS_TOOLS=ON`, build, `ctest -R analysis_check`. The measurements behind the analysis of both cores.
+- **`interop`**: the builds `ci` and `arm64` make their files in `build/interop`, and each opens all of them. Section 6, x86-64 and arm64.
+- **`timing`**: `cmake --preset ci -B build/timing -DSILLYDES_TIMING_TESTS=ON -DSILLYDES_TIMING_SCALE=10`, build, `ctest -R ct_timing`. `ct_timing` at scale 10, last and alone, on an otherwise idle machine.
+
+Not in the list, by hand when the change touches them: the target `regenerate_sbox`
+(`-DSILLYDES_REGENERATE_SBOX=ON`) must change nothing, and `check_design` (above) when the design study
+changes.
+
+The expected skips. A `skipped:` line that is not in this list is a fault of the machine or of the test,
+and is looked into before a commit:
+
+- **`ci`, `clang`, `debug`, `static`, native**: the same file in another case, on a case-sensitive file system (the default on Linux), and a FIFO of another user when the account cannot give a file away; otherwise none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), or the CPU has no AES instructions. `static` leaves out the preloaded scan (the scan binary scans).
+- **`portable`**: those of `ci`, and the comparison of the two AES implementations.
+- **`sanitize`**: those of `ci`, the residue scan, error 7 with too little memory, the stack scrub test and the locking tests; `ct_valgrind` is not built.
+- **`arm64`, `arm64-static` under QEMU**: those of `ci`, and error 7 with too little memory, `secret_map` and a kill while the output is written (QEMU has no seccomp filter); the preloaded scan, `ct_valgrind` and `ct_timing` are left out.
+- **`s390x` under QEMU**: `secret_map`, the comparison of the two AES implementations (the build has the portable AES only); only `primitives` and `interop` run.
+- **`mingw-x86_64`**: nothing runs: the Windows code is compiled and linked, and its hardening is read.
 
 CI (`.github/workflows/build.yml`, `.github/workflows/constant-time.yml`,
-`.github/workflows/unicode.yml`, `.github/workflows/release.yml`) runs:
+`.github/workflows/unicode.yml`, `.github/workflows/release.yml`) runs the same
+builds on the runners. `build` starts on a push of a branch that changes more than documents, and by hand
+(`gh workflow run build.yml`); its first job, `gate`, skips the others for code that passed before, and
+its last, `record`, records the code that passed (@sec:te-7). A macOS job runs only with macOS
+(`CI_MACOS`, @sec:te-7):
 
 | Job | Where | Notes |
 |---|---|---|
-| `cmake` | ubuntu-latest, g++ and clang++ | the SBOM target, the SBOM artifact, interop files |
+| `cmake` | ubuntu-24.04, g++ and clang++ | the SBOM target, the SBOM artifact, interop files |
 | `linux-arm64` | ubuntu-24.04-arm | the whole suite natively, residue scan included |
-| `portable-aes` | ubuntu-latest | `-DSILLYDES_HW_AES=OFF`: the build without the code for the AES instructions of the CPU. Every runner has those instructions, so this job is where the portable bitsliced AES runs the whole suite, end to end and under the residue scan |
-| `linux-static` | ubuntu-latest, ubuntu-24.04-arm | `-DSILLYDES_STATIC=ON`: the program as it is released, a static PIE; the whole suite on it, except the preloaded scan (it needs the dynamic loader; the scan binary does the same search). The test programs stay dynamic |
-| `windows-msvc`, `windows-arm64` | windows-2025-vs2026, windows-11-arm | `/W4 /WX`, static runtime |
+| `portable-aes` | ubuntu-24.04 | `-DSILLYDES_HW_AES=OFF`: the build without the code for the AES instructions of the CPU. Every runner has those instructions, so this job is where the portable bitsliced AES runs the whole suite on a runner, end to end and under the residue scan |
+| `linux-static` | ubuntu-22.04, ubuntu-22.04-arm | `-DSILLYDES_STATIC=ON` on the images of the release: the program as it is released, a static PIE; the whole suite on it, except the preloaded scan (it needs the dynamic loader; the scan binary does the same search). The test programs stay dynamic |
+| `sanitize` | ubuntu-24.04 | AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the preload scan and the address-space limit (on macOS: `sanitize-macos` of `constant-time`) |
+| `big-endian` | ubuntu-24.04 | the preset `s390x`, run under QEMU user mode: the unit tests, and files made there and on x86-64 open on the other |
+| `macos` | macos-26 (arm64), macos-15-intel; the preset `universal` | the universal binary of the release runs its own slice on each runner, so both slices are tested natively |
+| `windows-msvc` | windows-2025-vs2026, windows-11-arm | `/W4 /WX`, static runtime |
 | `windows-mingw` | windows-2025-vs2026, MSYS2 UCRT64 | static; MINGW64 is deprecated by MSYS2 |
-| `macos` | macos-26 (arm64), macos-15-intel; presets `ci` and `universal` | a universal binary runs its own slice on each runner, so both slices are tested natively |
-| `sanitize` | ubuntu-latest, macos-26 | AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the preload scan and the address-space limit |
-| `big-endian` | ubuntu-latest | s390x cross-compiled, run under QEMU user mode: the unit tests, and files made there and on x86-64 open on the other |
-| `interop` | all seven builds | @sec:te-6, files of both formats; the whole `build` workflow (23 jobs) runs on every push and pull request, and by hand (`gh workflow run build.yml`) |
-| `constant-time` (workflow) | on changes (@sec:te-5 has the paths), by hand (no schedule at present) | 18 jobs: `valgrind` on x86-64 and arm64, g++ and clang++, `-O0`, `-O2`, `-O3`; `timing` on Linux x86-64 and arm64, macOS arm64 and Intel, and Windows x64 and arm64 at scale 10 |
-| `unicode` (workflow) | on changes to the tables and what they depend on | downloads the data from unicode.org, checks it against stored SHA-256 sums; a separate workflow so that an outage of unicode.org cannot turn `build` red |
-| `release` (workflow) | on a version tag; by hand it is a dry run | five targets, each with the whole suite; see the release procedure in @sec:maint-release and, for AI assistants, the make-release skill (`.github/skills/make-release/SKILL.md`) |
+| `interop` | all seven builds (five without macOS) | @sec:te-6, files of both formats |
+| `constant-time` (workflow) | on a push of a branch that changes its code (@sec:te-5 has the paths), by hand (no schedule at present) | 21 jobs: the gate, `valgrind` on x86-64 and arm64, g++ and clang++, `-O0`, `-O2`, `-O3`; `timing` on Linux x86-64 and arm64, macOS arm64 and Intel, and Windows x64 and arm64 at scale 10; `sanitize-macos` on macos-26; the record (18 without macOS) |
+| `unicode` (workflow) | on a push of a branch that changes the tables and what they depend on | downloads the data from unicode.org, checks it against stored SHA-256 sums; a separate workflow so that an outage of unicode.org cannot turn `build` red |
+| `release` (workflow) | on a version tag; by hand it is a dry run | five targets (four without macOS), each with the whole suite, and the interop between them; only for code that `build` passed; see the release procedure in @sec:maint-release and, for AI assistants, the make-release skill (`.github/skills/make-release/SKILL.md`) |
 
 ## Rules for writing a test {#sec:te-2}
 
@@ -323,15 +384,17 @@ results in @sec:ac-8. Things to know:
   after dropping the slowest 5 %. At scale 10 all |t| were below 5 on Linux x86-64 and arm64, macOS arm64 and
   Intel, and Windows x64 and arm64, the tests of AES-128 and of format 5.3.0 among them, and those of
   the canonical form of a phrase and of the UTF-8 of a console line below 3.1.
-- The `constant-time` workflow (`.github/workflows/constant-time.yml`) starts on a push or a pull request
-  that changes `src/des*`, `src/aes*`, `src/sha512.*`, `src/blake2b.*`, `src/common.*`, `src/keys.*`,
-  `src/container.*`, `src/sillyaes_cipher.*`, `src/sillydes_cipher.*`, `src/text.*`,
-  `src/unicode_tables.h`, `test/ct_*`,
-  `tools/ct_branches.sh`, `CMakeLists.txt`, `cmake/**` or the workflow itself. A change to another file
-  that handles secrets (`src/kdf.cpp`, a platform file) does not start it: run it by hand
+- The `constant-time` workflow (`.github/workflows/constant-time.yml`) starts on a push of a branch
+  that changes `src/des*`, `src/aes*`, `src/sha512.*`, `src/blake2b.*`, `src/kdf.*`, `src/common.*`,
+  `src/keys.*`, `src/container.*`, `src/sillyaes_cipher.*`, `src/sillydes_cipher.*`, `src/text.*`,
+  `src/unicode_tables.h`, `test/ct_*`, `tools/ct_branches.sh`, `CMakeLists.txt`, `CMakePresets.json`,
+  `cmake/**` or the workflow itself, and skips its jobs for code that passed it before (@sec:te-7). A
+  change to another file that handles secrets (a platform file) does not start it: run it by hand
   (`gh workflow run constant-time.yml --ref <branch>`; an AI assistant names it in the brief of the
-  runner monitor, @sec:te-7), and add a new source file with secrets to both
-  path lists of the workflow.
+  runner monitor, @sec:te-7), and add a new source file with secrets to the path list of the workflow.
+  The same checks run locally first (`tools/check_local.sh`: the six `ct-*` builds and the timing test,
+  @sec:te-1). Besides the Valgrind and timing jobs it runs the sanitizer build on `macos-26`
+  (`sanitize-macos`), which needs a Mac and so runs only when this code changes.
 - Valgrind does not run on current macOS, and Windows has only the timing test. BlaMka's 32x32 to 64
   multiply is covered only by the timing test, which does not exercise Argon2id. MSVC AddressSanitizer
   was tried and dropped: the link fails on a missing `clang_rt.asan_*_runtime_thunk` library on the
@@ -345,7 +408,9 @@ was made from, failing on a file that does not open, a file that is not in the f
 it does not know and a missing file. The
 `build` workflow runs the first in each build job and uploads the files and the binaries, then runs the
 second in one job per system (seven builds: Linux x86-64 and arm64, macOS arm64 and Intel, Windows MSVC,
-MinGW and arm64), so all 7 x 7 combinations are opened.
+MinGW and arm64), so all 7 x 7 combinations are opened (5 x 5 without macOS). The release workflow does
+the same with its five binaries, the universal macOS binary on both Macs. Locally,
+`tools/check_local.sh` does it for the builds `ci` and `arm64` (its build `interop`).
 
 Cases, ten for every build, so that files of both formats travel. Seven are made without a format word,
 which is format 5.3.0: binary and armored, each with the key file `sample.key` (a Windows checkout turns
@@ -369,20 +434,43 @@ file written by Windows PowerShell 5.1 with `>`, the phrase piped by Windows Pow
 after `chcp 65001`. The MinGW files are made in a `pwsh` step: the MSYS2 shell has no PowerShell 7 in its
 search path.
 
-Big endian: the s390x job runs the unit tests (all known answers of both formats, the table hash, the
-normaliser) and opens the ten files made on s390x on x86-64 and the other way round. The program has no
-code for AES instructions on that CPU, so format 5.3.0 runs there on the portable AES. `test_e2e` is not
-run there, because QEMU
-does not limit the address space of a child and the preload scan expects a native process. It can be
-reproduced on a Linux machine with `g++-s390x-linux-gnu` and `qemu-user` (`QEMU_LD_PREFIX=/usr/s390x-linux-gnu`).
-An arm64 build can be run the same way (`g++-aarch64-linux-gnu`); everything except the residue scan passes.
+Big endian: the preset `s390x` (locally, and in the job `big-endian` of `build`) runs the unit tests (all
+known answers of both formats, the table hash, the normaliser) and its test `interop`
+(`cmake/interop_test.cmake`) opens the ten files made on s390x with the x86-64
+build `ci` and the other way round. The program has no code for AES instructions on that CPU, so format
+5.3.0 runs there on the portable AES. `test_e2e` is not run there, because QEMU does not limit the address
+space of a child and the residue scan reads little-endian marks. The preset `arm64` runs the whole suite
+under QEMU in the same way (@sec:te-1 has the skips).
 
 ## Reading and using the runner results {#sec:te-7}
 
-Non-Linux code can only be run on GitHub's runners (no cross-compiler, Wine or osxcross is used as a test,
-here or in CI: only real systems count). The loop is described in the runner-driven-development skill,
-a file of the repository (`.github/skills/runner-driven-development/SKILL.md`); @sec:st-10 names the other
-files that are written down for AI assistants.
+Every result is a local one first (@sec:te-1). Windows and macOS code can only be run on GitHub's runners
+(no Wine or osxcross is used as a test, here or in CI); Linux on arm64 and on s390x runs locally under QEMU
+user mode and natively or under QEMU on the runners. The loop is described in the runner-driven-development
+skill, a file of the repository (`.github/skills/runner-driven-development/SKILL.md`); @sec:st-10 names the
+other files that are written down for AI assistants.
+
+**One run for one piece of code.** A push that changes only documents (`*.md`, `.github/skills/`,
+`.claude/`, `doc/`, `LICENSE`) starts no workflow, and a tag starts only `release.yml`. A run of
+`.github/workflows/build.yml` or `.github/workflows/constant-time.yml` whose jobs
+all pass leaves a record, an artifact named after the workflow and the fingerprint of the code
+(`tools/ci_record.sh`: the SHA-256 of every file of the commit but the documents and the
+book, kept 90 days). Its first job, `gate`, looks for that record; a run for code that passed before, as
+after the fast-forward merge into `main` of a branch that passed, skips its other jobs and has no logs to
+read: the logs of the run that passed are those of that code. A run started by hand runs everything.
+`release.yml` publishes only code with the record of `build.yml`. So code goes to a branch first, and to
+`main` by a merge after the branch passed.
+
+**With or without macOS.** The macOS jobs (in `build.yml` the macOS builds and their two interop runners,
+in `constant-time.yml` the timing test on both Macs and `sanitize-macos`, in `release.yml` the macOS binary)
+run when the repository variable `CI_MACOS` is unset or anything but `false`; the input `macos` of a run
+started by hand overrides it, and the summary of the job `gate` (or `prepare`) says which it was. The gate
+decides once, so a rerun keeps the decision. A run without macOS leaves the record `build-nomacos` or
+`constant-time-nomacos`, and its logs say nothing about macOS: macOS code (`__APPLE__`, the platform layer,
+the presets `universal` and `ci` on a Mac) needs a run with macOS, and so does a release with a macOS binary,
+which asks for the record of such a run. A release without macOS has four binaries and four SBOMs besides
+the book, and its notes say so.
+
 Facts about the runners:
 
 - **Who starts and watches a run.** A person does it as they like. An AI assistant splits the work, and
@@ -397,19 +485,18 @@ Facts about the runners:
   Compare variants inside one job.
 - `gh run rerun` and then `gh api repos/avw1ein/sillydes/actions/runs/<id>/attempts/N --jq .conclusion`
   for each attempt: `gh run view` shows a stale attempt right after a rerun.
-- **Runner labels.** The Windows and macOS labels are pinned to the image that the floating label pointed
-  to when they were pinned (`windows-latest` was `windows-2025-vs2026`, `macos-latest` was `macos-26`, an
-  arm64 image): `windows-2025-vs2026`, `macos-26`, next to `windows-11-arm` and `macos-15-intel`, which
-  were pinned already. Linux release builds are on `ubuntu-22.04` on purpose (the glibc they carry), as
-  static programs. The compiler there, GCC 11, is older than that of every job of the `build` workflow,
-  so code that depends on the compiler (the flag for the AES instructions on arm64, @sec:st-11-3)
-  is compiled with it by `release.yml` only, and the dry run is where that shows.
-
-  `ubuntu-latest` still floats for the development jobs (Ubuntu 26.04 when release 5.3.1 was made); that is
-  deliberate, since a new compiler there is a warning worth seeing early. Nothing in a workflow may use
-  `windows-latest` or `macos-latest`: the interop artifact names depend on `runner.arch`, not on a label,
-  so that a relabel cannot mislabel a build. The images are rebuilt weekly with newer tools inside the
-  same label; a push (or a run by hand) is what shows such a change, since there is no nightly run at present.
+- **Runner labels.** Every label is pinned, never `*-latest` for a build: `ubuntu-24.04`, `ubuntu-24.04-arm`,
+  `macos-26` (arm64), `macos-15-intel`, `windows-2025-vs2026` and `windows-11-arm` for `build.yml` and
+  `constant-time.yml`, `ubuntu-24.04` for `unicode.yml`; `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
+  release builds (the glibc that the static binaries carry) and the same static builds in `build.yml`, with
+  the same two macOS and two Windows labels; `ubuntu-latest` for the jobs that build nothing (the gates,
+  the records and the jobs of `release.yml` that only check, attest or publish). The Windows and macOS
+  labels were pinned to the image that the floating label pointed to (`windows-latest` was
+  `windows-2025-vs2026`, `macos-latest` was `macos-26`, an arm64 image). The compiler of Ubuntu 22.04, GCC 11,
+  is older than that of the other jobs, so code that depends on the compiler (the flag for the AES
+  instructions on arm64, @sec:st-11-3) shows its first result in the job `linux-static` of
+  `build.yml`, with the commands of the release. The images are rebuilt weekly with newer tools inside the
+  same label; a push of code is what shows such a change, since there is no nightly run at present.
 - **Changing a runner label** (when `actions/runner-images` announces that a label moves or that an
   image is deprecated, which its Announcement issues and releases say ahead of time, and when
   a run fails on one system only): 1. look at what the label runs now (`gh run view --job <id>
@@ -434,8 +521,9 @@ Facts about the runners:
   it and rerun what did not run; when a run is completed and every job that did not succeed was
   cancelled without a step and with that annotation, rerun those jobs; at most twice for one run in
   all, and then report.
-- Public repositories have free runners; the whole matrix of 23 jobs takes about twenty minutes (17 and 23
-  minutes in two runs). The macOS arm64 jobs wait for one another when the pool is short, and the macOS
+- Public repositories have free runners; the `build` workflow has 22 jobs with macOS (four of them on
+  macOS runners: the two universal builds and their two interop runners) and 18 without; the whole matrix
+  took about twenty minutes (17 and 23 minutes in two runs of the matrix with seven macOS jobs). The macOS arm64 jobs wait for one another when the pool is short, and the macOS
   Intel runner is the slowest in the interop step. The runners are free; the turns of a model that
   watches them are not, which is why the watching is the monitor's.
 - **A workflow refreshes the package lists before it installs a package.** The lists in a runner image
@@ -444,8 +532,9 @@ Facts about the runners:
   there, on `libc6-dbg`, before anything was built. `constant-time` runs `sudo apt-get update` first,
   as the job `big-endian` of `build` does for its cross compiler.
 - A run that a push starts can appear minutes after the push (five and a half minutes on 2026-12-02).
-  A run started by hand in that time is a second run of the 23 jobs, seven of them on macOS, in the
-  same queue: one run for one workflow and one commit.
+  A run started by hand in that time is a second run of the 22 jobs, four of them on macOS, in the
+  same queue: one run for one workflow and one commit. A newer push of a branch cancels the run of the
+  one before (`concurrency`); every run of `main` runs to its end.
 - Measured on the runners: `available_memory()` 13 to 14 GiB (Windows, Linux arm64), 3.0 GiB (macOS arm64),
   9.7 GiB (macOS Intel). An encryption with a phrase, which is the key derivation and little else, takes
   with Argon2id (2 GiB, t = 1, p = 4) and with Argon2i (2 GiB, t = 6, p = 4, what a phrase goes through when

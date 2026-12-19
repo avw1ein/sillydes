@@ -684,7 +684,7 @@ The row on one key guess comes from `tools/guess_cost.cpp` (`-DSILLYDES_GUESS_CO
 | Phrase in Latin-1, in UTF-16, with a tab, with an arrow-key sequence, of nine characters in 27 bytes, of 1001 characters; under a 1.5 GB address-space limit | error 10, no output, no key derivation |
 | Data with CR, LF, 0x1A and NUL bytes, both modes; file names outside ASCII | byte-exact; pass |
 | Phrase canonical form, e-mail decoder and key file parser on 420000 random and damaged inputs under ASan and UBSan | no finding; every accepted phrase is stable under a second pass |
-| The same build and test suite on Linux (x86-64, arm64; gcc, clang), macOS (arm64, Intel, one slice and universal), Windows (MSVC x64 and arm64, MinGW-w64), and with AddressSanitizer and UndefinedBehaviorSanitizer on Linux and macOS | pass on every push (GitHub runners) |
+| The same build and test suite on Linux (x86-64, arm64; gcc, clang), macOS (the universal binary on arm64 and Intel), Windows (MSVC x64 and arm64, MinGW-w64), s390x under QEMU, and with AddressSanitizer and UndefinedBehaviorSanitizer on Linux and macOS | pass on every push of code to a branch (GitHub runners), after the same builds on the local machine |
 | Files made by each of seven builds (key file, ASCII phrase, non-ASCII phrase, binary and armored; on Windows also through PowerShell 5.1, PowerShell 7 and cmd.exe), opened by each of the seven | all 49 combinations open |
 | Big endian: the unit tests and the files of an s390x build under QEMU, opened on x86-64 and the other way round | pass |
 | A phrase typed into a terminal (pseudo-terminal, ConPTY): no echo, same keys as the piped phrase, retries after a phrase that is too short, too long or repeated wrongly, end of input | pass on Linux, macOS and Windows |

@@ -11,6 +11,43 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+**File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the build, the tests and
+the workflows.
+
+### Build and tests
+
+- **Local check list in one command.** `tools/check_local.sh` runs every build of TESTING.md section 1 at
+  once, each with its own directory under `build/`: gcc and clang, the portable AES, static, the
+  sanitizers, Debug, the constant-time builds at `-O0`, `-O2` and `-O3` with both compilers, the Unicode
+  and analysis checks, the timing test last and alone, and the cross builds below. The test runs that
+  derive keys from a phrase wait for memory, 2.5 GiB each.
+- **Cross builds as presets:** `arm64` (Linux arm64, tests under QEMU user mode), `s390x` (big endian under
+  QEMU: the unit tests and the files of both formats exchanged with the build `ci`) and `mingw-x86_64` (the
+  Windows code compiled and linked with MinGW-w64), with their toolchain files in `cmake/`. All presets
+  build with Ninja.
+- `ct_timing` runs alone in its build (`RUN_SERIAL`); a cross build reads the arm64 binary with the
+  objdump of the target in `ct_branches` and the hardening test; a sanitizer build and a cross build
+  leave out `ct_valgrind`.
+
+### Workflows
+
+- **One run for one piece of code.** A push that changes only documents or the book starts no workflow,
+  a tag starts only the release, and pull requests start nothing. `build` and `constant-time` record the
+  fingerprint of the code that passed them (`tools/ci_record.sh`) and skip their jobs for that code
+  later, as after the merge of a branch that passed; the release publishes only code that `build`
+  passed. A newer push of a branch cancels the run of the one before.
+- **`CI_MACOS`.** The repository variable switches the macOS jobs of `build`, `constant-time` and
+  `release` (unset: they run); a run started by hand can override it. A release without macOS has four
+  binaries and four SBOMs besides the book, and its notes say so.
+- `build` runs the universal macOS build on both Macs (two macOS jobs instead of four), the static Linux
+  builds on Ubuntu 22.04 as the release does, the s390x build with the preset `s390x`, and every Linux
+  job on a pinned label; the macOS sanitizers are in `constant-time`, which also starts on `src/kdf.*`
+  and `CMakePresets.json`. The release opens the files of every binary with every other before it
+  publishes them (`interop`).
+- GitHub Copilot and Claude Code read the same instructions and skills: `CLAUDE.md` imports
+  `.github/copilot-instructions.md`, and `.claude/skills/` links to the skills in `.github/skills/`. The
+  runner monitor watches every run of a hand-off with one loop.
+
 ## [5.3.5] - 2026-12-13
 
 **File format: unchanged (5.2.0 and 5.3.0).**

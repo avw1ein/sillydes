@@ -83,7 +83,7 @@ SillyDES has no dependencies. It needs only a C++11 compiler and CMake; it uses 
 *Linux*
 
 ```sh
-# needs g++ or clang++ and cmake (3.21 or newer for the presets); use your distribution's packages
+# needs g++ or clang++, cmake (3.21 or newer for the presets) and ninja (the presets use Ninja); use your distribution's packages
 cmake --preset default
 cmake --build --preset default
 ctest --preset default
@@ -95,7 +95,7 @@ The program is `build/default/sillydes`. It uses the C and C++ libraries of your
 
 ```sh
 xcode-select --install          # Apple clang, once
-brew install cmake              # or the installer from cmake.org
+brew install cmake ninja        # or the installers from cmake.org and ninja-build.org; the presets use Ninja
 cmake --preset default          # for this Mac only
 cmake --preset universal        # instead: one file for arm64 and Intel (macOS 11 or later)
 cmake --build --preset default  # or: --preset universal
@@ -114,7 +114,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The program is `build\Release\sillydes.exe`. With MSYS2 (UCRT64 shell) use `cmake -S . -B build -G Ninja`, then `cmake --build build` and `ctest --test-dir build`; the program is `build/sillydes.exe`. Both are linked statically: no DLL needs to go with the program. The presets are for Unix-like shells; the commands above are what the project's tests on Windows run.
+The program is `build\Release\sillydes.exe`. With MSYS2 (UCRT64 shell) use `cmake -S . -B build -G Ninja`, then `cmake --build build` and `ctest --test-dir build`; the program is `build/sillydes.exe`. Both are linked statically: no DLL needs to go with the program. The presets are for Unix-like shells; the commands above are what the project's tests on Windows run. On Linux, the preset `mingw-x86_64` compiles and links the Windows program with MinGW-w64 (`g++-mingw-w64-x86-64`) without running it.
 
 *AES instructions*
 

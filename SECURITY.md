@@ -154,7 +154,12 @@ gh attestation verify sillydes-X.Y.Z-linux-x86_64 --repo avw1ein/sillydes --pred
 
 The Windows binaries are not signed with a certificate and the macOS binary is not notarized, so
 SmartScreen and Gatekeeper may warn about a downloaded copy; the checks above are what replaces
-that. Releases up to 5.2.0 are Linux x86-64 only and have the SBOM attestation only.
+that. Releases up to 5.2.0 are Linux x86-64 only and have the SBOM attestation only. A release made
+while the macOS jobs of the workflows are switched off (the repository variable `CI_MACOS`) has no macOS
+binary and says so in its notes; its other binaries, their SBOMs, the book and `SHA256SUMS` are as
+above. The release workflow publishes only code whose every build and test passed the build workflow
+first ([TESTING.md](TESTING.md) section 7), and it opens the files of every binary with every other
+before it publishes them.
 
 ## Supply chain
 
