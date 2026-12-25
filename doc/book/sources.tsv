@@ -171,6 +171,7 @@ cl-lead	f503e4c92b264768	ch:release-history	33edc71
 cl-unreleased	c49f59901a4fdbb2	sec:cl-unreleased	5aae480
 cl-unreleased-added	769d838b11ffc030	sec:cl-unreleased	819d682
 cl-unreleased-changed	f921654bb192bc2c	sec:cl-unreleased	819d682
+cl-unreleased-documentation	322b6cc084739ef9	sec:cl-unreleased	eb5f046
 rd-1	cae2399240cb254d	sec:rd-1	33edc71
 rd-1-first-run	cc35e378e61d230a	sec:rd-1-first-run	819d682
 rd-1-get-the-program	256f06767897877b	sec:rd-1-get-the-program	6ab9204
@@ -193,7 +194,7 @@ rd-5	250de725100aeaf8	sec:rd-5	33edc71
 rd-6	7a69dc4cf16e2f8e	sec:rd-6	33edc71
 rd-7	416859c4c60fe500	sec:rd-7	33edc71
 rd-7-handling	de46601fee98184a	sec:rd-7-handling	33edc71
-rd-7-key-file	2733ecc7ef908ecd	sec:rd-7-key-file	819d682
+rd-7-key-file	36f90cba9b120a37	sec:rd-7-key-file	eb5f046
 rd-7-phrase	8e1dea577e738b1c	sec:rd-7-phrase	8a73a55
 rd-8	0a24ea0b1920db4b	sec:rd-8	819d682
 rd-9	a9772167d163a7fe	sec:rd-9	8a73a55

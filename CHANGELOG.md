@@ -41,6 +41,10 @@ the section of the tag's version as the text of the GitHub Release.
 - The notes of a release say what the binaries are: the Linux binaries static PIEs, the Windows binaries
   with their C++ runtime, the macOS binary universal and signed ad hoc with the hardened runtime.
 
+### Documentation
+
+- **README.md, section 7**: a command that makes a key file with eight random keys on Linux and macOS.
+
 ## [5.3.6] - 2026-12-19
 
 **File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the analysis, the build,

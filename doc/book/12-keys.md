@@ -14,7 +14,36 @@ key=sample.key
 
 Examine the file `sample.key` to see how to construct a key file. It's an ASCII file with eight 64-bit keys in hexadecimal: eight lines of 16 hexadecimal digits, 64 bytes in all. There is one key file format, and the same key file serves both file formats. Format 5.2.0 uses the eight keys as the keys of its eight DES layers, and all 512 bits for the whitening, the tweak and the tag. Format 5.3.0 uses the 64 bytes as one 512-bit key of HMAC-SHA-512, from which the AES keys and every other key of a file are made (@sec:rd-4-2).
 
-Fill the key file with random values, for example from `/dev/urandom` (Linux, macOS) or a password manager; eight random keys give the cipher its full 512 bits.
+Fill the key file with random values; eight random keys give the cipher its full 512 bits, and keys typed by hand have far fewer. On Linux and macOS this command makes a key file from `/dev/urandom`:
+
+```sh
+(umask 077; od -An -v -tx1 -N64 /dev/urandom | tr -d ' \n' | fold -w16 | tr a-f A-F > my.key)
+```
+
+`od` reads 64 random bytes and prints them as 128 hexadecimal digits, `tr -d` takes the spaces and line ends out, `fold` cuts the digits into eight lines of 16, and the last `tr` makes the letters capitals (the program takes both). `umask 077` gives the new file mode 0600, so that only you can read it, and the parentheses keep the mask of your shell as it is. The file has this form (an example of the form, not a key to use):
+
+```text
+5C16DFEC3D0C4E57
+313C6151FF58E489
+5FECDC2CC6AE39ED
+8BABF833B6FB709B
+94544958ADDEF927
+7BD8552C51CF1C43
+B07240EB2AA460FC
+6EE1FF126768CD44
+```
+
+Give every key file a name of its own: the command replaces a file `my.key` that is already there, and the files encrypted with the old keys cannot be opened after that; a file that is replaced also keeps its old mode. On Windows, take 128 random hexadecimal digits from a password manager and write them as eight lines of 16. In format 5.2.0 a random key file holds a weak DES key (below in this section) with a chance of about $2^{-45}$; encryption then stops with level 16, and a new key file is the answer.
+
+Keep the key file where only you can read it, and keep a copy in a safe place: without it the files cannot be opened.
+
+On Linux and macOS the program warns when the mode of the key file lets other users read it (the read bit of the group or of all others):
+
+```text
+WARNING: other users can read the key file: my.key
+```
+
+It is a warning on the error stream, not an error: the run goes on and the level at its end is the same. `chmod 600 my.key` makes the file yours alone; if others may have read it, make a new key file and encrypt with that. The warning follows the mode that the system reports for the file, not that of its folder, and a file system without such modes (FAT, some network mounts) can report a file as readable by all whatever you do. On Windows, who may read a file is in its access list, which the program does not examine, so there is no warning.
 
 The lines of a key file may end in LF, CR LF or CR, and it may start with a byte order mark or be UTF-16 with one, as some editors and shells on other systems write it. A key file written by Windows PowerShell 5.1 with `>` is UTF-16 with a byte order mark, which the program reads; so is one from PowerShell 7 (UTF-8) or a Windows editor.
 
@@ -25,14 +54,6 @@ Encrypting in format 5.2.0 with a key file in which one of the eight keys is suc
 **`allowweak` is for research only** (studying the cipher with weak keys, test vectors, reproducing an old file) and must never be used for data you want to protect. To use it, put the word `allowweak` on the command line (in any position, at most once) or set `SILLYDES_ALLOW_WEAK=1` in the environment (exactly `1`; either one is enough), with a key file or a phrase. The word belongs to `des`: when encrypting in format 5.3.0 it is error 10, and the variable is ignored there. Decrypting never checks: a file that was made with a weak key before this check existed, or with `allowweak`, opens without either.
 
 The whitening between the layers and the tweak depend on all 512 key bits, so a weak key does not make the cipher collapse (@sec:a52-5-3), but a key like that is never a good choice.
-
-On Linux and macOS the program warns when the mode of the key file lets other users read it (the read bit of the group or of all others):
-
-```text
-WARNING: other users can read the key file: my.key
-```
-
-It is a warning on the error stream, not an error: the run goes on and the level at its end is the same. `chmod 600 my.key` makes the file yours alone; if others may have read it, make a new key file and encrypt with that. The warning follows the mode that the system reports for the file, not that of its folder, and a file system without such modes (FAT, some network mounts) can report a file as readable by all whatever you do. On Windows, who may read a file is in its access list, which the program does not examine, so there is no warning.
 
 **NEVER use `sample.key` for real data.** It is published together with this program, so anyone can decrypt what you encrypt with it. It is meant for the demonstration in @sec:rd-1-first-run only.
 

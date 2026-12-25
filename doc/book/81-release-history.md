@@ -50,6 +50,10 @@ file.
 - The notes of a release say what the binaries are: the Linux binaries static PIEs, the Windows binaries
   with their C++ runtime, the macOS binary universal and signed ad hoc with the hardened runtime.
 
+### Documentation {-}
+
+- **A command that makes a key file with eight random keys** on Linux and macOS (@sec:rd-7-key-file).
+
 ## Version 5.3.6 (2026-12-19) {#sec:cl-5-3-6}
 
 **File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the analysis, the build,
