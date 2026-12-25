@@ -28,6 +28,7 @@ option(SILLYDES_STATIC "Linux: link the program statically (a static PIE: no lib
 option(SILLYDES_CODESIGN "macOS: sign the program with the hardened runtime and without entitlements (STRUCTURE.md section 12)" ON)
 set(SILLYDES_CODESIGN_IDENTITY "-" CACHE STRING "macOS: the codesign identity; - is an ad hoc signature, a Developer ID name signs for distribution")
 option(SILLYDES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
+option(SILLYDES_FUZZ "Clang on Linux: add fuzz_parsers, which feeds random bytes to the code that reads the e-mail text and the container of both formats and the phrase for a minute (libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer)" OFF)
 option(SILLYDES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
 option(SILLYDES_REGENERATE_SBOX "Add the target regenerate_sbox, which rewrites src/des_sbox_ct.h" OFF)
 option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS-5.2.0.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp; ANALYSIS.md section 6.2), the target check_design: the design study of format 5.3.0 (tools/mix_*.cpp; ANALYSIS.md sections 6.2, 6.7 and 12.4), and the target check_ladder: the figures of the first attempt at a formal proof for format 5.3.0 (tools/ladder_values.cpp, tools/ladder_tables.cpp; ANALYSIS.md section 5.9)" OFF)
@@ -321,6 +322,57 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT SILLYDES_BIG_ENDIAN_TEST)
       COMMENT "Writing sillydes.cdx.json"
       VERBATIM)
   endif()
+endif()
+
+# The fuzzer (TESTING.md section 1), independent of the other tests. It compiles the sources of the
+# library itself: libFuzzer and the sanitizers need their instrumentation in every one of them.
+if(SILLYDES_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+    message(FATAL_ERROR "SILLYDES_FUZZ is for Clang on Linux (libFuzzer), not for a cross build")
+  endif()
+  enable_testing()
+  set(FUZZ_FLAGS -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined)
+  add_executable(fuzz_parsers test/fuzz_parsers.cpp ${SILLYDES_CORE_SOURCES})
+  # The control: the same with a fault in it that the fuzzer must find.
+  add_executable(fuzz_control test/fuzz_parsers.cpp ${SILLYDES_CORE_SOURCES})
+  target_compile_definitions(fuzz_control PRIVATE SILLYDES_FUZZ_CONTROL)
+  foreach(target fuzz_parsers fuzz_control)
+    target_include_directories(${target} PRIVATE src)
+    target_compile_options(${target} PRIVATE ${FUZZ_FLAGS} -fno-omit-frame-pointer -U_FORTIFY_SOURCE)
+    target_link_options(${target} PRIVATE ${FUZZ_FLAGS})
+  endforeach()
+
+  # The seeds: the fixtures of both formats behind the byte that chooses the case (2 is 50, case 0, and
+  # so on), a phrase, and for each round trip a text in each format (5 and : are case 3, 6 and ; case 4;
+  # the first of each pair is format 5.2.0). What the fuzzer finds goes to corpus/, for the next run.
+  set(FUZZ_DIR ${CMAKE_BINARY_DIR}/fuzz)
+  file(MAKE_DIRECTORY ${FUZZ_DIR}/seeds ${FUZZ_DIR}/corpus ${FUZZ_DIR}/control)
+  file(GLOB FUZZ_FIXTURES ${CMAKE_CURRENT_SOURCE_DIR}/hello.sdes ${CMAKE_CURRENT_SOURCE_DIR}/test/format-5.2.0/*
+       ${CMAKE_CURRENT_SOURCE_DIR}/test/format-5.3.0/*)
+  foreach(case 2 3)
+    file(WRITE ${FUZZ_DIR}/case-${case} ${case})
+    foreach(fixture ${FUZZ_FIXTURES})
+      file(RELATIVE_PATH name ${CMAKE_CURRENT_SOURCE_DIR} ${fixture})
+      string(REPLACE "/" "-" name ${name})
+      execute_process(COMMAND cat ${FUZZ_DIR}/case-${case} ${fixture} OUTPUT_FILE ${FUZZ_DIR}/seeds/${case}-${name}
+                      RESULT_VARIABLE failed)
+      if(failed)
+        message(FATAL_ERROR "cannot write the seeds of the fuzzer")
+      endif()
+    endforeach()
+  endforeach()
+  file(WRITE ${FUZZ_DIR}/seeds/4-phrase "4a phrase of more than twenty characters")
+  file(WRITE ${FUZZ_DIR}/seeds/5-text-520 "5some data for the e-mail text")
+  file(WRITE ${FUZZ_DIR}/seeds/5-text-530 ":some data for the e-mail text")
+  file(WRITE ${FUZZ_DIR}/seeds/6-data-520 "6some data for the container")
+  file(WRITE ${FUZZ_DIR}/seeds/6-data-530 ";some data for the container")
+
+  # -close_fd_mask=2 silences the error messages of the program, not those of the fuzzer.
+  add_test(NAME fuzz_parsers COMMAND fuzz_parsers -max_len=4096 -close_fd_mask=2 -max_total_time=60
+    -artifact_prefix=${FUZZ_DIR}/ ${FUZZ_DIR}/corpus ${FUZZ_DIR}/seeds)
+  add_test(NAME fuzz_parsers_detects_a_fault COMMAND fuzz_control -max_len=64 -close_fd_mask=2 -max_total_time=60
+    -artifact_prefix=${FUZZ_DIR}/control/)
+  set_tests_properties(fuzz_parsers_detects_a_fault PROPERTIES PASS_REGULAR_EXPRESSION "heap-buffer-overflow")
 endif()
 
 if(SILLYDES_BUILD_TESTS AND SILLYDES_BIG_ENDIAN_TEST)

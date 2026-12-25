@@ -27,7 +27,9 @@ file.
 - **A warning about a key file that other users can read**, on Linux and macOS: the program names the
   file on stderr and goes on, with the same exit code. On Windows the access list of the file is not
   examined and there is no warning.
-
+- **A fuzzer for the parsers**, `test/fuzz_parsers.cpp`, with `-DSILLYDES_FUZZ=ON` (Clang on Linux):
+  libFuzzer with both sanitizers over the e-mail text and the container of both formats and the phrase
+  (@sec:te-1). `tools/check_local.sh` runs it for a minute as its build `fuzz`.
 - **The workflow `book`** checks that this book is in step with the documents and builds it on a push of
   a branch that changes the documents, the manuscript or the version, when the repository variable
   `CI_BOOK` is not `false`; the PDF is the artifact `book` of the run.
