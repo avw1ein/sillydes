@@ -81,8 +81,8 @@ file.
   the attacks on the layers on their own in one sentence for each format, and both chapters refer to
   @sec:a53-10-4 for AES-256-GCM. The introduction of this book says the same.
 - **A command that makes a key file with eight random keys** on Linux and macOS (@sec:rd-7-key-file).
-- **This book**: a heading that introduces a table or a diagram goes to the next page with it when they do
-  not fit on the rest of the page.
+- **This book**: a heading that introduces a table or a diagram, or a paragraph in bold that does so, goes
+  to the next page with it when they do not fit on the rest of the page.
 
 ## Version 5.3.6 (2026-12-19) {#sec:cl-5-3-6}
 

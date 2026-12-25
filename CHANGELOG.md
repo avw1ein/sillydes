@@ -71,9 +71,9 @@ the section of the tag's version as the text of the GitHub Release.
   README section 2.4 gives the attacks on the layers on their own in one sentence for each format, and both
   documents refer to ANALYSIS.md, section 10.4, for AES-256-GCM. The introduction of the book says the same.
 - **README.md, section 7**: a command that makes a key file with eight random keys on Linux and macOS.
-- **The book**: a heading that introduces a table or a diagram goes to the next page with it when they do not
-  fit on the rest of the page, and a reference `[@sec:a; to @sec:b]` names a range of sections
-  (doc/README.md).
+- **The book**: a heading that introduces a table or a diagram, or a paragraph in bold that does so, goes to
+  the next page with it when they do not fit on the rest of the page, and a reference `[@sec:a; to @sec:b]`
+  names a range of sections (doc/README.md).
 
 ## [5.3.6] - 2026-12-19
 
