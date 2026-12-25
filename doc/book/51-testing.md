@@ -62,7 +62,7 @@ over the threads of the machine (`--jobs`). A run of `e2e`, of the QEMU builds a
 from phrases, 2 GiB of Argon2 each, so such a test run waits for a memory token: there are as many as the
 free memory holds at 2.5 GiB each (`--mem-gib`). The timing test runs last and alone. `--only ci,arm64`
 runs some builds, `--list` names them, `--no-timing` leaves the timing test out. Measured on the local
-machine (an Intel Core Ultra 7 265, 20 threads, 20 GiB free, program 5.3.5): the 20 builds in 550 s, whose own times add up to 3500 s; the `arm64-static` build under QEMU (530 s, its `e2e` the longest test) sets the time, and the timing test adds 20 s at the end. A build
+machine (an Intel Core Ultra 7 265, 20 threads, 24 GiB free, program 5.3.6): the 21 builds in 555 s, whose own times add up to 3650 s; the `arm64-static` build under QEMU (534 s, its `e2e` the longest test) sets the time, and the timing test adds 21 s at the end. A build
 directory that an older CMake run made with another generator is deleted once (`rm -rf build/<dir>`): the
 presets use Ninja.
 
