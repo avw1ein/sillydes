@@ -1,6 +1,10 @@
+-- SPDX-License-Identifier: MIT
+-- Copyright (c) 2026 Andy van Wezel
+--
 -- Pandoc filter of the SillyDES book: turns the chapter files into the LaTeX that book.tex expects.
 --
 --   @sec:label, [@sec:a; @sec:b]   a reference by number: "section 9.4", "sections 9.4 and 12"
+--   [@sec:a; to @sec:b]            a range: "sections 3.1 to 3.3"
 --   @Sec:label                     the same with a capital, for the start of a sentence
 --   ```mermaid                     a diagram, set from figures/<hash>.pdf (build.sh figures makes it);
 --                                  with a caption it has a number and may move to the next page
@@ -37,6 +41,9 @@ local function Cite(el)
       problem('"@' .. c.id .. '" is not a reference to a label (write \\@ for an at sign in text)')
     end
     keys[#keys + 1] = id
+  end
+  if #keys == 2 and utils.stringify(el.citations[2].prefix) == 'to' then
+    return pandoc.RawInline('latex', (capital and '\\Crefrange{' or '\\crefrange{') .. keys[1] .. '}{' .. keys[2] .. '}')
   end
   return pandoc.RawInline('latex', (capital and '\\Cref{' or '\\cref{') .. table.concat(keys, ',') .. '}')
 end
@@ -155,11 +162,12 @@ local function art(size, text, room, wide)
     size, size * 0.936)
   local block = '\\begin{BookArt}' .. options .. '\n' .. text .. '\n\\end{BookArt}'
   local skip = '\\par\\addvspace{\\medskipamount}'
+  local keep = string.format('%%book-keep box %.0f\n', (lines + 1) * size * 0.936 + 12)
   if wide then
-    block = skip .. string.format('\\begin{lrbox}{\\bookartbox}\\begin{minipage}{%.1fpt}\n', wide) .. block
+    block = keep .. skip .. string.format('\\begin{lrbox}{\\bookartbox}\\begin{minipage}{%.1fpt}\n', wide) .. block
       .. '\n\\end{minipage}\\end{lrbox}\\noindent\\makebox[\\linewidth][c]{\\usebox{\\bookartbox}}' .. skip
   elseif (lines + 1) * size * 0.936 <= room then
-    block = skip .. '\\noindent\\begin{minipage}{\\linewidth}\n' .. block .. '\n\\end{minipage}' .. skip
+    block = keep .. skip .. '\\noindent\\begin{minipage}{\\linewidth}\n' .. block .. '\n\\end{minipage}' .. skip
   end
   return pandoc.RawBlock('latex', block)
 end
@@ -192,6 +200,7 @@ local function mermaid(el)
   -- A diagram that is too wide for the page is turned onto a page of its own when it is larger there.
   local turned = false
   local least = 1
+  local height = nil
   local w, h = figure_size(hash)
   if w and h then
     local room = caption and 30 or 0
@@ -200,6 +209,7 @@ local function mermaid(el)
     turned = upright < FIGURE_MIN and sideways > 1.2 * upright
     local set = turned and sideways or upright
     least = math.max(0.78, math.min(1, FIGURE_MIN / set))
+    height = math.min(set * h, 0.84 * TEXT_HEIGHT_PT) * least
     if set < FIGURE_MIN then
       too_small[#too_small + 1] = string.format('%d%% (%d x %d pt): %s', math.floor(set * 100 + 0.5), math.floor(w), math.floor(h),
         (el.text:gsub('%s+', ' ')):sub(1, 70))
@@ -219,7 +229,8 @@ local function mermaid(el)
   local open = turned and '\\begin{landscape}\n\\vspace*{\\fill}\n' or fit
   local close = turned and '\n\\vspace*{\\fill}\n\\end{landscape}' or ''
   if not caption then
-    return pandoc.RawBlock('latex', open .. '\\begin{center}\n' .. graphic .. '\n\\end{center}' .. close)
+    local keep = (height and not turned) and string.format('%%book-keep figure %.0f\n', height + 20) or ''
+    return pandoc.RawBlock('latex', keep .. open .. '\\begin{center}\n' .. graphic .. '\n\\end{center}' .. close)
   end
   local inlines = utils.blocks_to_inlines(pandoc.read(caption, 'markdown').blocks)
   local cap = { pandoc.RawInline('latex', '\\caption{') }
@@ -335,7 +346,7 @@ local function unbroken(el, height)
     return el
   end
   local tex = pandoc.write(pandoc.Pandoc({ el:walk({ Code = Code }) }), 'latex')
-  return pandoc.RawBlock('latex', (tex:gsub('\\\\\n', '\\\\*\n')))
+  return pandoc.RawBlock('latex', string.format('%%book-keep table %.0f\n', height) .. (tex:gsub('\\\\\n', '\\\\*\n')))
 end
 
 local function Table(el)
@@ -480,7 +491,107 @@ local function mark_tables(doc)
   return doc
 end
 
+-- A heading stays with what it introduces ------------------------------------------------------
+
+-- A heading that is followed by a table, a text diagram or a diagram, directly or after one short
+-- paragraph, is not left at the foot of a page with what it introduces on the next one. Headings
+-- that follow one another count as one.
+--  * A table or a text diagram: no page may break between them, so that the heading goes to the
+--    next page with the table (\BookKeepTable in book.tex). A table that may run over pages needs
+--    only its head and first row beside the heading. Nothing is kept together that would be taller
+--    than a page.
+--  * A diagram: \BookKeepFrom before the heading notes how full the page is, and \BookFit measures
+--    whether the heading, the paragraph and the diagram fit on this page or on the next, where the
+--    diagram may be set smaller, down to its share `least`; only then are they kept.
+--  * A diagram on a turned page: the heading and the paragraph go onto that page, above it.
+local HEADING_PT, TEXT_LINE_PT, TEXT_LINE_CHARS, SHORT_LINES = 48, 14.2, 92, 6
+local TURNED = '^\\begin{landscape}\n\\vspace%*{\\fill}\n\\begin{center}\n\\adjustbox{'
+
+local function marker(b)
+  if b and b.t == 'RawBlock' and b.format == 'latex' then
+    local kind, h = b.text:match('^%%book%-keep (%a+) (%d+)\n')
+    if kind then return kind, tonumber(h) end
+  end
+end
+
+-- What a block needs beside the heading: its kind and its height, or nil for a block that may break.
+local function kept(b, after)
+  if not b then return nil end
+  if b.t == 'Table' then return 'table', 3 * ROW_PT + 30 end
+  local kind, h = marker(b)
+  if kind then return kind, h end
+  if b.t == 'RawBlock' and b.text:match('^\\begingroup\\AtBeginEnvironment{longtable}') then
+    if after and after.t == 'Table' then return 'table', 3 * ROW_PT + 30 end
+    return marker(after)
+  end
+end
+
+local function keep_headings(doc)
+  local b, out, i = doc.blocks, pandoc.Blocks({}), 1
+  while i <= #b do
+    local done = false
+    if b[i].t == 'Header' and b[i].level >= 2 then
+      local j = i
+      while b[j + 1] and b[j + 1].t == 'Header' and b[j + 1].level >= 2 do j = j + 1 end
+      local k, para, extra = j + 1, nil, (j - i) * HEADING_PT
+      if b[k] and (b[k].t == 'Para' or b[k].t == 'Plain') then
+        local text = utils.stringify(b[k])
+        local lines = math.ceil((utf8.len(text) or #text) / TEXT_LINE_CHARS)
+        if lines <= SHORT_LINES then
+          para, extra, k = b[k], extra + lines * TEXT_LINE_PT + 6, k + 1
+        end
+      end
+      local function headings()
+        for x = i, j do out:insert(b[x]) end
+      end
+      local kind, h = kept(b[k], b[k + 1])
+      if b[k] and b[k].t == 'RawBlock' and b[k].text:match(TURNED) then
+        -- the diagram takes the room that the headings leave on the turned page
+        out:insert(pandoc.RawBlock('latex', '\\begin{landscape}'))
+        headings()
+        if para then out:insert(para) end
+        out:insert(pandoc.RawBlock('latex', (b[k].text:sub(#'\\begin{landscape}\n' + 1)
+          :gsub('\\begin{center}', '\\BookTurnedRoom\n\\begin{center}', 1)
+          :gsub('max totalheight=0%.84\\textheight', 'max totalheight=\\bookroom', 1))))
+        done, i = true, k + 1
+      elseif kind == 'figure' then
+        local level = ({ 'section', 'subsection', 'subsubsection' })[b[i].level - 1] or 'paragraph'
+        out:insert(pandoc.RawBlock('latex', '\\BookKeepFrom{' .. level .. '}'))
+        headings()
+        if para then
+          out:insert(pandoc.RawBlock('latex', '{\\interlinepenalty=10000\\relax'))
+          out:insert(para)
+          out:insert(pandoc.RawBlock('latex', '\\par}'))
+        end
+        -- the list of the centre environment may break the page before the diagram
+        out:insert(pandoc.RawBlock('latex', (b[k].text:gsub('\\begin{center}',
+          '\\begingroup\\csname @beginparpenalty\\endcsname=10000\\relax\\begin{center}', 1)
+          :gsub('\\end{center}', '\\end{center}\\endgroup', 1))))
+        done, i = true, k + 1
+      elseif kind and kind ~= 'figure' and HEADING_PT + extra + h <= 0.9 * TEXT_HEIGHT_PT then
+        local keep = kind == 'table' and '\\BookKeepTable' or '\\nopagebreak'
+        headings()
+        if para then
+          out:insert(pandoc.RawBlock('latex', '{\\interlinepenalty=10000\\relax'))
+          out:insert(para)
+          out:insert(pandoc.RawBlock('latex', '\\par}' .. keep))
+        else
+          out:insert(pandoc.RawBlock('latex', keep))
+        end
+        done, i = true, k
+      end
+    end
+    if not done then
+      out:insert(b[i])
+      i = i + 1
+    end
+  end
+  doc.blocks = out
+  return doc
+end
+
 local function Pandoc(doc)
+  doc = keep_headings(doc)
   if build_dir then
     local f = assert(io.open(build_dir .. '/mermaid/used.txt', 'w'))
     for _, hash in ipairs(used_figures) do f:write(hash, '\n') end

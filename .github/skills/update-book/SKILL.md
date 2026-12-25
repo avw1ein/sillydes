@@ -93,7 +93,7 @@ workflows build the book for a push and for a release when the repository variab
   may be named in code (`src/keys.cpp`) where the text is about that file. The filter stops the
   build otherwise, and on a reference without a target.
 - **References:** `@sec:id` gives "section 12.6.2"; `[@sec:a; @sec:b]` "sections 12.6.2 and 12.13";
-  `@Sec:id` starts a sentence. Chapters are `@ch:...`, parts `@part:...`, figures `@fig:...`. No
+  `[@sec:a; to @sec:b]` "sections 12.6.1 to 12.6.3"; `@Sec:id` starts a sentence. Chapters are `@ch:...`, parts `@part:...`, figures `@fig:...`. No
   number is written by hand, in a heading or in a reference.
 - **Headings:** `#` chapter, `##` section, `###` subsection, each with its label after the title.
 - **Literature:** entries in `84-references.md` with `[]{#ref-name}`; cited as `[Name](#ref-name)`.
@@ -113,6 +113,10 @@ workflows build the book for a push and for a release when the repository variab
   whose heading has `tables="whole"` (the two picture chapters) keeps every table whole. The build
   reports a table that is to stay whole and is longer than a page; divide it into tables that each
   fit.
+- **A heading stays with what it introduces:** followed by a table or a diagram, directly or after a
+  paragraph of at most six lines, it goes to the next page with it when they do not fit on the rest
+  of the page; on a turned page it stands above the diagram. `filter.lua` and `book.tex` do this;
+  the manuscript needs nothing for it.
 - **A web address is printed**: `<https://...>`, or a DOI link whose text is the DOI. The build stops
   on a link that hides its address.
 - **A picture names no section by its number**: it names the subject, and the text next to it gives

@@ -120,9 +120,9 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
 - **The book stands alone.** Its text names no Markdown document and has no link to a file. Where a
   document says "ANALYSIS.md, section 6.2", the book refers to its own section. A file of the
   repository is named in code, `src/keys.cpp`, where the text is about that file.
-- **References** are written with the label: `@sec:a53-6-2` gives "section 12.6.2", and
-  `[@sec:a53-6-2; @sec:a53-13]` gives "sections 12.6.2 and 12.13". With a capital, `@Sec:a53-6-2`, the
-  word starts a sentence. Chapters have labels that start with `ch:`, parts with `part:`, figures
+- **References** are written with the label: `@sec:a53-6-2` gives "section 12.6.2",
+  `[@sec:a53-6-2; @sec:a53-13]` gives "sections 12.6.2 and 12.13", and `[@sec:a53-6-1; to @sec:a53-6-3]`
+  gives "sections 12.6.1 to 12.6.3". With a capital, `@Sec:a53-6-2`, the word starts a sentence. Chapters have labels that start with `ch:`, parts with `part:`, figures
   with `fig:`. The numbers come from LaTeX, so no heading and no reference carries a number in the
   manuscript.
 - **Headings.** `#` is a chapter, `##` a section, `###` a subsection. The label follows the title:
@@ -155,6 +155,13 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   kept whole; the two chapters with the pictures of the formats are set this way. The build
   reports a table that is to stay whole and is longer than a page; it is divided into tables that
   each fit.
+- **A heading stays with what it introduces.** A heading that is followed by a table, a text diagram
+  or a diagram, directly or after a paragraph of at most six lines, is not left at the foot of a page
+  with what it introduces on the next one: when they do not fit on the rest of the page, the heading
+  goes to the next page with them, and that page ends early. Headings that follow one another count
+  as one. A diagram may be set smaller to stay with its heading, as far as it may to stay on a page.
+  A diagram on a turned page has the heading and the paragraph above it on that page. The filter and
+  `book.tex` do this; the manuscript needs nothing for it.
 - **A picture names no section by its number.** The numbers of the book come from LaTeX, and a
   picture cannot hold a reference: it names the subject, and the text next to it gives the
   reference.

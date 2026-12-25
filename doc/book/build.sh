@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Andy van Wezel
+#
 # Builds the SillyDES book and checks it against the Markdown documents it was written from.
 #
 #   build.sh pdf       chapters -> body.tex -> build/book/SillyDES.pdf
@@ -281,5 +284,5 @@ case ${1:-} in
   check) cmd_check ;;
   sync) shift; cmd_sync "$@" ;;
   sections) sections ;;
-  *) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '5,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
