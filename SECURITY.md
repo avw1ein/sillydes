@@ -29,9 +29,20 @@ both with a whitening and a per-block tweak, HMAC-SHA-512 over everything (check
 is decrypted), and, in phrase mode, Argon2i (or Argon2id on request) with 2 GiB of memory and a
 random salt. [ANALYSIS.md](ANALYSIS.md) for format 5.3.0, [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md)
 for format 5.2.0 and [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md) for what holds for both give the
-reasoning and the measurements. **The strength figures are estimates. Neither construction has been
-reviewed by others, and neither is a standard.** Besides these heuristic bounds, ANALYSIS.md has a
-first attempt to work towards a formal proof for format 5.3.0 (section 5.9), which does not change them.
+reasoning and the measurements. **The strength figures are those of the best attacks known. Neither
+construction has been reviewed by others, and neither is a standard.** How far the figures are
+proven differs between the formats:
+
+- *Format 5.3.0.* [ANALYSIS.md](ANALYSIS.md) proves the authentication from HMAC-SHA-512 as a
+  pseudorandom function alone to about 2^479 for 2^32 files (section 5.9), and to about 2^512, the
+  full key length, in a model that takes HMAC-SHA-512 for a random function and AES-128 for an ideal
+  cipher, against an attacker without a quantum computer: for any number of files, and to 2^511.4
+  for 2^64 files of any number of key files (sections 5.10 and 5.11). The secrecy is proven to about
+  2^253 evaluations of AES-128 divided by the number of 64-byte blocks of all files, 2^223 for
+  64 GiB of files, in the ideal-cipher model, and no construction from AES-128 can be proven beyond
+  2^256 (section 12.4). The proof of the secrecy ends near 2^62.6 files under one key file
+  (section 13), and nobody else has checked the proofs.
+- *Format 5.2.0.* The figures are estimates of cost ([ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md)).
 
 The strength rests on two things, in both formats: HMAC-SHA-512 with a 512-bit key, which makes the
 whitening, the tweak and the authentication key (and in format 5.3.0 the AES keys), and a tweak,
@@ -45,9 +56,10 @@ draws the salt and the IV itself for every file and has no option to fix them; c
 cipher core of either format without the tweak, or with a fixed salt or IV, is outside what is
 described here.
 
- If you need a reviewed cipher, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed
-library. Format 5.3.0 has AES-128 in its layers, and that does not make it one: the construction
-around AES-128 is SillyDES's own.
+If you need a reviewed cipher, use AES-256-GCM or ChaCha20-Poly1305 from a reviewed library.
+Format 5.3.0 has AES-128 in its layers, and that does not make it one: the construction around
+AES-128 is SillyDES's own. [ANALYSIS.md](ANALYSIS.md), section 10.4, puts the attacks on AES-256-GCM
+beside those on format 5.3.0, each with its work, data and memory.
 
 ## What it does not protect against
 
@@ -103,7 +115,9 @@ the seven layers with the quarter shuffle, the key derivation of the format and 
 are this project's own work, like the DES code and the DES construction. The tests check the AES-128
 code against the vectors of FIPS 197 and SP 800-38A and the two implementations against each other,
 and the keys, the cipher and the files of the format against known answers; they do not show that
-the construction is sound.
+the construction is sound. Nobody else has checked the proofs for format 5.3.0 in ANALYSIS.md,
+sections 5.9 to 5.11; two scripts in [tools/](tools/) check their figures and run their derivations
+at toy sizes, which is evidence for them, not a proof.
 
 Named, because a test machine cannot show them (details in [TESTING.md](TESTING.md), section 8):
 

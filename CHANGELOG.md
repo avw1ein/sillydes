@@ -66,6 +66,10 @@ the section of the tag's version as the text of the GitHub Release.
 
 ### Documentation
 
+- **README.md, section 2, and SECURITY.md**: the figures are those of the best attacks known, and how far they
+  are proven for format 5.3.0 is in ANALYSIS.md, sections 5.9 to 5.11; format 5.2.0 rests on cost estimates.
+  README section 2.4 gives the attacks on the layers on their own in one sentence for each format, and both
+  documents refer to ANALYSIS.md, section 10.4, for AES-256-GCM. The introduction of the book says the same.
 - **README.md, section 7**: a command that makes a key file with eight random keys on Linux and macOS.
 
 ## [5.3.6] - 2026-12-19

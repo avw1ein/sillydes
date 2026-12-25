@@ -175,7 +175,7 @@ cl-unreleased	c49f59901a4fdbb2	sec:cl-unreleased	5aae480
 cl-unreleased-added	526591a3b2b59735	sec:cl-unreleased	a823935
 cl-unreleased-analysis	c5a898bc8583a402	sec:cl-unreleased	378c8f1
 cl-unreleased-changed	f921654bb192bc2c	sec:cl-unreleased	819d682
-cl-unreleased-documentation	322b6cc084739ef9	sec:cl-unreleased	378c8f1
+cl-unreleased-documentation	c546deb06a76dc9c	sec:cl-unreleased	5fb380c
 rd-1	cae2399240cb254d	sec:rd-1	33edc71
 rd-1-first-run	cc35e378e61d230a	sec:rd-1-first-run	819d682
 rd-1-get-the-program	256f06767897877b	sec:rd-1-get-the-program	6ab9204
@@ -183,12 +183,12 @@ rd-1-the-command-line	26fc79f766e4d3b5	sec:rd-1-the-command-line	33edc71
 rd-1-the-file-formats	e8128d1d899cc7b2	sec:rd-1-the-file-formats	33edc71
 rd-10	ee8d34f4d5667c41	sec:rd-10	33edc71
 rd-2	bc1df3dba0482fe5	sec:rd-2	33edc71
-rd-2-1	4b719f950cb3809c	sec:rd-2-1	378c8f1
+rd-2-1	fe6079538770c53e	sec:rd-2-1	5fb380c
 rd-2-2	32d3a37a32c9e4cc	sec:rd-2-2	33edc71
 rd-2-3	e32c7a90e3df43c2	sec:rd-2-3	33edc71
-rd-2-4	7cb6a83980298260	sec:rd-2-4	378c8f1
+rd-2-4	5d26d5d98b79730e	sec:rd-2-4	5fb380c
 rd-2-5	052473fd037dd078	sec:rd-2-5	819d682
-rd-2-6	904f5bfb7d927d3a	sec:rd-2-6	378c8f1
+rd-2-6	f3b4ec26345d1461	sec:rd-2-6	5fb380c
 rd-3	a430a578a3de277d	sec:rd-3	33edc71
 rd-4	3e0ab016b52b890b	sec:rd-4	33edc71
 rd-4-1	577d9feed73e7a85	sec:rd-4-1	33edc71
@@ -211,10 +211,10 @@ se-lead	01ba4719c80b6fe9	omit	33edc71
 se-reporting-a-problem	f74d2a3daf280560	sec:se-reporting-a-problem	33edc71
 se-supply-chain	a1a856a1bbc19016	sec:se-supply-chain	33edc71
 se-verifying-a-download	8ada62a3043b5f81	sec:se-verifying-a-download	5aae480
-se-what-has-not-been-verified	3b85f2088b755aa4	sec:se-what-has-not-been-verified	378c8f1
+se-what-has-not-been-verified	523bfdc5895a740a	sec:se-what-has-not-been-verified	5fb380c
 se-what-is-supported	9c607d2b2b6b7456	sec:se-what-is-supported	33edc71
 se-what-it-does-not-protect-against	4c9d77201af8d818	sec:se-what-it-does-not-protect-against	8a73a55
-se-what-sillydes-is-meant-to-protect	8725660b8fd88093	sec:se-what-sillydes-is-meant-to-protect	378c8f1
+se-what-sillydes-is-meant-to-protect	f74ce3e91c4069e1	sec:se-what-sillydes-is-meant-to-protect	5fb380c
 st-1	2305e1a2763209a9	sec:st-1	a823935
 st-10	543d2b36200043de	sec:st-10	5aae480
 st-11	d7240ce3af620dd4	sec:st-11	33edc71

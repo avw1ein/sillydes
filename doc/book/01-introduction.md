@@ -4,7 +4,7 @@
 
 SillyDES is a program that encrypts files. This book is its complete description: how to use it, how the encryption scheme is built, why the scheme is believed to hold, how the code is organised and how it is tested. The book stands on its own and is meant to be read from the first page to the last.
 
-**This is a hobby project.** The scheme is the author's own composition of standard parts. Nobody has reviewed it, and every statement about its strength in this book is an estimate or an argument, not a proof.
+**This is a hobby project.** The scheme is the author's own composition of standard parts, and nobody else has reviewed it. How far its strength is proven is in [@sec:a53-5-9; @sec:a53-5-10; @sec:a53-5-11]: for format 5.3.0 the proofs reach the full key length for authentication but not for secrecy, and format 5.2.0 rests on estimates of cost.
 
 ## What SillyDES is {#sec:rd-introduction}
 

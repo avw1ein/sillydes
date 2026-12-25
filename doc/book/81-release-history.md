@@ -75,6 +75,11 @@ file.
 
 ### Documentation {-}
 
+- **What is proven** ([@sec:rd-2-1; @sec:rd-2-6; @sec:se-what-sillydes-is-meant-to-protect]): the figures
+  are those of the best attacks known, and how far they are proven for format 5.3.0 is in
+  [@sec:a53-5-9; @sec:a53-5-10; @sec:a53-5-11]; format 5.2.0 rests on cost estimates. @Sec:rd-2-4 gives
+  the attacks on the layers on their own in one sentence for each format, and both chapters refer to
+  @sec:a53-10-4 for AES-256-GCM. The introduction of this book says the same.
 - **A command that makes a key file with eight random keys** on Linux and macOS (@sec:rd-7-key-file).
 
 ## Version 5.3.6 (2026-12-19) {#sec:cl-5-3-6}
