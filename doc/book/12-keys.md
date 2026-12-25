@@ -26,6 +26,14 @@ Encrypting in format 5.2.0 with a key file in which one of the eight keys is suc
 
 The whitening between the layers and the tweak depend on all 512 key bits, so a weak key does not make the cipher collapse (@sec:a52-5-3), but a key like that is never a good choice.
 
+On Linux and macOS the program warns when the mode of the key file lets other users read it (the read bit of the group or of all others):
+
+```text
+WARNING: other users can read the key file: my.key
+```
+
+It is a warning on the error stream, not an error: the run goes on and the level at its end is the same. `chmod 600 my.key` makes the file yours alone; if others may have read it, make a new key file and encrypt with that. The warning follows the mode that the system reports for the file, not that of its folder, and a file system without such modes (FAT, some network mounts) can report a file as readable by all whatever you do. On Windows, who may read a file is in its access list, which the program does not examine, so there is no warning.
+
 **NEVER use `sample.key` for real data.** It is published together with this program, so anyone can decrypt what you encrypt with it. It is meant for the demonstration in @sec:rd-1-first-run only.
 
 ## Phrase {#sec:rd-7-phrase}

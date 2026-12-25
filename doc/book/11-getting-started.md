@@ -70,7 +70,7 @@ For a quick e-mail-style demonstration:
 cat hello.txt
 ```
 
-`hello.txt`, `hello.sdes` and `sample.key` are ASCII files. `hello.sdes` is a message of format 5.2.0; the program reads that from the message, so the command names no format.
+`hello.txt`, `hello.sdes` and `sample.key` are ASCII files. `hello.sdes` is a message of format 5.2.0; the program reads that from the message, so the command names no format. On Linux and macOS a run with `sample.key` usually prints `WARNING: other users can read the key file: sample.key`: the file is public and has the mode of any other file of a checkout (@sec:rd-7-key-file).
 
 For a quick demonstration in normal style, encrypt and decrypt a file:
 

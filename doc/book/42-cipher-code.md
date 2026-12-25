@@ -252,7 +252,7 @@ All failures end in `errorexit(code)`, which prints a message to stderr and thro
 | Code | Raised by | Meaning |
 |---|---|---|
 | 1 | `readfile`, `readkeyfile` | cannot read (open failure, directory, read error) |
-| 2 | `writefile` | cannot write (also refuses symlinks, and a FIFO that belongs to another user; the output is a temporary file with mode 0600 that replaces the target only when complete, and is removed on every failure and when the program is ended while it writes; on Linux it has no name until it is complete, and on Windows it carries the mark that deletes it, so the system frees it when the process is ended) |
+| 2 | `writefile` | cannot write (also refuses symlinks, and a FIFO that belongs to another user; the output is a temporary file with mode 0600 that replaces the target only when it is complete and flushed to the disk, and is removed on every failure and when the program is ended while it writes; on Linux it has no name until it is complete, and on Windows it carries the mark that deletes it, so the system frees it when the process is ended) |
 | 3, 4, 9, 10 | `parse_args`, `run`, `getphrase` | 3: fewer than four or more than eight arguments (none at all prints the usage text). 4: an invalid option or value of `act=`. 9: a duplicate, or two words that ask for different things (`aes` with `des`, `argon2i` with `argon2id`, `phrase` with `key=`). 10: a missing argument; `argon2i` or `argon2id` when encrypting with a key file; `allowweak` when encrypting in another format than 5.2.0; a phrase that is refused, the end of the input at the prompt, or a terminal whose echo cannot be switched off |
 | 5 | `readkeyfile` | faulty key file |
 | 6 | `main` | input and output are the same file |

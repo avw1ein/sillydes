@@ -84,6 +84,8 @@ Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 5.3
 | File for a message of 1 byte | 216 bytes = 88 header + 64 block + 64 tag | 600 bytes = 280 + 256 + 64 |
 | One key guess (the tag check of the smallest file) against an AES-256 trial of 12.6 ns | 1.18 µs, 94 times | 1.48 µs, about 120 times |
 
+The program flushes the output to the disk before the run ends. That is not in these times and depends on the drive: on this machine, with ext4 on an NVMe drive, it adds about 10 ms to a run of 1 MiB and about 16 ms to one of 16 MiB.
+
 ## Limits {#sec:rd-2-6}
 
 The figures in this chapter are estimates from the analysis in @part:security, not proofs, and neither construction has been reviewed by others. They hold for a key file of random keys; with a phrase, the phrase sets the strength (@sec:rd-7-phrase). The figures for the AES-128 layers on their own model AES-128 as a random permutation.

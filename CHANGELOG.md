@@ -15,6 +15,10 @@ the section of the tag's version as the text of the GitHub Release.
 
 ### Added
 
+- **A warning about a key file that other users can read**, on Linux and macOS: the program names the file on
+  stderr and goes on, with the same exit code. On Windows the access list of the file is not examined and
+  there is no warning.
+
 - **The workflow `book.yml`** checks that the book is in step with the documents and builds it on a push of
   a branch that changes the documents, the manuscript or the version, when the repository variable
   `CI_BOOK` is not `false`; the PDF is the artifact `book` of the run.
@@ -27,6 +31,10 @@ the section of the tag's version as the text of the GitHub Release.
 
 ### Changed
 
+- **The output is flushed to the disk before it replaces the target**, on Linux and macOS with the directory
+  after it, so that a power failure right after a run does not leave an empty or partial file under the name of
+  the output. An output that cannot be flushed is error 2, and the target stays as it is. A device or a FIFO as
+  output is written to as it is.
 - **The PDF of the book is not part of the repository**: `doc/SillyDES.pdf` is removed, the workflows build
   the book, and `doc/book/build.sh pdf` writes `build/book/SillyDES.pdf` (the target `book` writes
   `book/SillyDES.pdf` in its build directory).
