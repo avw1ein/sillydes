@@ -11,6 +11,28 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+**File format: unchanged (5.2.0 and 5.3.0).**
+
+### Added
+
+- **The workflow `book.yml`** checks that the book is in step with the documents and builds it on a push of
+  a branch that changes the documents, the manuscript or the version, when the repository variable
+  `CI_BOOK` is not `false`; the PDF is the artifact `book` of the run.
+- **Every release carries the book, new or that of an earlier release.** With `CI_BOOK` unset or `true`, the
+  release workflow checks that the book is in step with the documents, builds it from the tagged commit
+  and attaches it as `sillydes-X.Y.Z-book.pdf`, with its SHA-256 in `SHA256SUMS` and an attestation of its
+  build provenance; it stops when the PDF title or the title page does not name the version. With
+  `CI_BOOK` false, the release carries the book of the latest earlier release that has one, unchanged and
+  under its own name, after checking its attestation, and its notes say so.
+
+### Changed
+
+- **The PDF of the book is not part of the repository**: `doc/SillyDES.pdf` is removed, the workflows build
+  the book, and `doc/book/build.sh pdf` writes `build/book/SillyDES.pdf` (the target `book` writes
+  `book/SillyDES.pdf` in its build directory).
+- The notes of a release say what the binaries are: the Linux binaries static PIEs, the Windows binaries
+  with their C++ runtime, the macOS binary universal and signed ad hoc with the hardened runtime.
+
 ## [5.3.6] - 2026-12-19
 
 **File format: unchanged (5.2.0 and 5.3.0).** The program is unchanged; this is the analysis, the build,
@@ -157,7 +179,7 @@ show (the same hash); it was attached after the release was published, so it is 
   layers and why a layer is worth a factor of 2^188 in the texts of a count. Section 14 describes
   the programs of the design study and says which of its figures are derived, which are counted in
   scaled models and which rest on an assumption.
-- New: the book, [doc/SillyDES.pdf](doc/SillyDES.pdf). It holds everything that the documents say as
+- New: the book, `doc/SillyDES.pdf`. It holds everything that the documents say as
   one PDF that stands alone and reads from start to end: the program, the scheme, the security
   reasoning, the code and the tests, with the release history, the licences and the literature as
   appendices. Its introduction sets out the three costs of an attack and says how the project was

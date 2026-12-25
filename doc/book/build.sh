@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the SillyDES book and checks it against the Markdown documents it was written from.
 #
-#   build.sh pdf       chapters -> body.tex -> SillyDES.pdf, copied to doc/SillyDES.pdf
+#   build.sh pdf       chapters -> body.tex -> build/book/SillyDES.pdf
 #   build.sh tex       the first stage only: build/book/body.tex, the whole text as LaTeX
 #   build.sh draft FILE...   only these chapters, to build/book/draft.pdf; references to other
-#                      chapters stay open, and doc/SillyDES.pdf is left alone
+#                      chapters stay open
 #   build.sh figures   render the Mermaid diagrams that have no figure yet (needs mmdc)
 #   build.sh check     list the sections of the documents that changed since the book was written
 #   build.sh sync [id ...]   record the present text of the documents (or of some sections) as ported
@@ -36,7 +36,7 @@ die() { echo "build.sh: $*" >&2; exit 1; }
 epoch() {
   if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then echo "$SOURCE_DATE_EPOCH"; return; fi
   if git -C "$root" rev-parse HEAD > /dev/null 2>&1 &&
-     [ -z "$(git -C "$root" status --porcelain -- . ':!doc/SillyDES.pdf' 2>/dev/null)" ]; then
+     [ -z "$(git -C "$root" status --porcelain 2>/dev/null)" ]; then
     git -C "$root" log -1 --format=%ct
   else
     date -u -d "$(date -u +%F)" +%s
@@ -270,8 +270,7 @@ cmd_pdf() {
   if grep -A3 'Overfull \\vbox' "$log" | head -n 20 | grep .; then
     die "something is taller than its page (a table that is kept whole, a diagram): see ${log#"$root"/}"
   fi
-  cp "$build/SillyDES.pdf" "$root/doc/SillyDES.pdf"
-  echo "wrote doc/SillyDES.pdf ($(grep -c 'Overfull \\hbox' "$log" || true) lines too wide, see ${log#"$root"/})"
+  echo "wrote ${build#"$root"/}/SillyDES.pdf ($(grep -c 'Overfull \\hbox' "$log" || true) lines too wide, see ${log#"$root"/})"
 }
 
 case ${1:-} in

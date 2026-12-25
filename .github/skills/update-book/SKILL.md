@@ -1,15 +1,19 @@
 ---
 name: update-book
-description: Bring the SillyDES book (doc/SillyDES.pdf, manuscript in doc/book) in step with the Markdown documents, or edit a chapter of it. Use after any change to README.md, SECURITY.md, STRUCTURE.md, TESTING.md, the ANALYSIS documents, the VISUALIZATION documents or CHANGELOG.md, when asked to update, rebuild or check the book or the PDF, when editing doc/book/*.md, book.tex, filter.lua or build.sh, and as part of a release. Gives the check that lists what changed, how a section of a document maps to a label in the book, the conventions of the manuscript, the build and its tools, and what to verify before committing.
+description: Bring the SillyDES book (the PDF that every release carries, manuscript in doc/book) in step with the Markdown documents, or edit a chapter of it. Use after any change to README.md, SECURITY.md, STRUCTURE.md, TESTING.md, the ANALYSIS documents, the VISUALIZATION documents or CHANGELOG.md, when asked to update, rebuild or check the book or the PDF, when editing doc/book/*.md, book.tex, filter.lua or build.sh, when the switch CI_BOOK comes up, and as part of a release. Gives the check that lists what changed, how a section of a document maps to a label in the book, the conventions of the manuscript, the build and its tools, the switch CI_BOOK of the workflows, and what to verify before committing.
 ---
 
 # Keeping the book in step
 
-`doc/SillyDES.pdf` is everything the Markdown documents of the repository say, as one book that
-stands alone: its reader has only the PDF. Its text is a manuscript of its own, `doc/book/NN-name.md`,
-a chapter to a file, written for reading from start to end. The Markdown documents stay the place
-where a change is made first; the book follows. `doc/README.md` describes the same for maintainers;
-keep the two in step.
+The book is everything the Markdown documents of the repository say, as one PDF that stands alone:
+its reader has only the PDF. Its text is a manuscript of its own, `doc/book/NN-name.md`, a chapter to
+a file, written for reading from start to end. The Markdown documents stay the place where a change
+is made first; the book follows. `doc/README.md` describes the same for maintainers; keep the two in
+step.
+
+The PDF is not committed. `doc/book/build.sh pdf` writes `build/book/SillyDES.pdf` to look at; the
+workflows build the book for a push and for a release when the repository variable `CI_BOOK` says so
+(the last section).
 
 ## The loop
 
@@ -61,15 +65,16 @@ keep the two in step.
 
    ```sh
    doc/book/build.sh sync     # records the documents as carried over; check must then report nothing
-   doc/book/build.sh pdf      # both stages; writes doc/SillyDES.pdf
+   doc/book/build.sh pdf      # both stages; writes build/book/SillyDES.pdf
    ```
 
    `build.sh draft doc/book/<chapter>.md` sets one chapter to `build/book/draft.pdf` in a few
    seconds and is the way to look at a change; references to other chapters stay open in it.
 
-5. **Commit together** the document, the chapters, `doc/book/sources.tsv`, new or removed files in
-   `doc/book/figures/` and `doc/SillyDES.pdf`. A push starts the `build` workflow like any other
-   push: it is the work of the runner monitor, and only when the owner asked for a runner result.
+5. **Commit together** the document, the chapters, `doc/book/sources.tsv` and new or removed files in
+   `doc/book/figures/`. A push of them starts `book.yml` when `CI_BOOK` is not `false` (and no build of
+   the code: `doc/` counts as documents). A push is the work of the runner monitor, and only when the
+   owner asked for a runner result.
 
 ## What the build needs
 
@@ -77,8 +82,9 @@ keep the two in step.
   3 and `sync`, and tell the user that the PDF was not built and how to build it.
 - A Mermaid diagram that is new or changed is rendered by `mmdc` (npm package
   `@mermaid-js/mermaid-cli`, with a headless Chrome), looked for on the `PATH`, in `MMDC` and in
-  `build/book/tools`. All other diagrams come from `doc/book/figures/`. If a diagram changed and
-  `mmdc` is not there, say so; do not leave the old figure in place of the new diagram.
+  `build/book/tools`. All other diagrams come from `doc/book/figures/`, and so do those of the
+  workflows, which have no `mmdc`. If a diagram changed and `mmdc` is not there, say so; do not leave
+  the old figure in place of the new diagram.
 
 ## The manuscript
 
@@ -114,11 +120,30 @@ keep the two in step.
 - **Wording:** as in the documents. What is known now; no "weak" or "weakness" about the scheme or
   its cores, the figure or the comparison instead; British spelling.
 
+## The book in the workflows: CI_BOOK
+
+The repository variable `CI_BOOK` (unset or anything but `false`: a new book) is read by
+[book.yml](../../workflows/book.yml) and [release.yml](../../workflows/release.yml); a run started by
+hand follows it too.
+
+- **A push** of a branch that changes a document, `doc/`, `src/version.h`, the licences or `book.yml`
+  starts `book.yml`. With a new book it checks that the book is in step (`build.sh check`), builds it and
+  keeps it as the artifact `book`; with `CI_BOOK` false it does nothing.
+- **A release** always carries a book. With a new book the job `book` checks that it is in step, builds
+  it from the tagged commit and checks that it names the version, `attest-book` attests it, and it is
+  `sillydes-X.Y.Z-book.pdf` in the release and in `SHA256SUMS`. With `CI_BOOK` false the release
+  carries the book of the latest earlier release that has one, unchanged and under its own name, after
+  checking its attestation; with no earlier book the release stops.
+- Before each hand-off of a push or a tag, ask the owner "with or without a new book?" together with
+  "with or without macOS?". The brief carries the answer as its line `Book: yes | no`, and the monitor
+  sets `CI_BOOK` (the skill runner-driven-development). A push that changes no document needs no
+  answer for the book: `book.yml` does not start.
+
 ## Before you finish
 
 - `doc/book/build.sh check` reports that the book is in step.
-- `doc/book/build.sh pdf` ends with "wrote doc/SillyDES.pdf" and reports no diagram too small.
-- Look at the pages you changed (`pdftoppm -r 70 -f N -l N -png doc/SillyDES.pdf /tmp/page`): a
+- `doc/book/build.sh pdf` ends with "wrote build/book/SillyDES.pdf" and reports no diagram too small.
+- Look at the pages you changed (`pdftoppm -r 70 -f N -l N -png build/book/SillyDES.pdf /tmp/page`): a
   table that lost a column to the margin, a formula that runs out of the line and a diagram that
   cannot be read are visible only there.
 - The first page has the version of `src/version.h`.

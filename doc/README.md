@@ -1,18 +1,19 @@
 # The SillyDES book
 
-[SillyDES.pdf](SillyDES.pdf) is the whole of SillyDES in one document: the program, the scheme, its
-analysis, the code and the tests. It stands alone. It names no other document, and a reader needs
-nothing but the file.
+The book is the whole of SillyDES in one document: the program, the scheme, its analysis, the code and
+the tests. It stands alone. It names no other document, and a reader needs nothing but the PDF.
 
 The book says what the Markdown documents in the root of the repository say, in an order made for
 reading from start to end. Its text is a manuscript of its own, in [book/](book/). The Markdown
 documents remain what GitHub shows and what the code refers to; the manuscript follows them.
 
+Every release carries the book as `sillydes-V-book.pdf`. The PDF is not committed: the workflows build
+it, and the repository variable `CI_BOOK` says whether they do (below).
+
 ## What is here
 
 | File | What it is |
 |---|---|
-| [SillyDES.pdf](SillyDES.pdf) | The book. Built from the manuscript and committed, so that it can be read and copied without building anything |
 | [book/NN-name.md](book/) | The manuscript: one file for each chapter, in the order of their numbers. Files that hold only a part title or `\appendix` set the structure |
 | [book/book.tex](book/book.tex) | The layout: page, fonts, title page, contents |
 | [book/filter.lua](book/filter.lua) | Turns the manuscript into LaTeX: references, diagrams, the widths of the table columns, and the checks that keep the book free of links to files |
@@ -27,22 +28,23 @@ The build has two stages. The first turns the chapters into one LaTeX file, `bui
 which holds the whole text. The second sets that file with LuaLaTeX.
 
 ```sh
-cmake -S . -B build -DSILLYDES_BOOK=ON
-cmake --build build --target book          # both stages; writes doc/SillyDES.pdf
+doc/book/build.sh pdf      # both stages; writes build/book/SillyDES.pdf
 ```
 
-or without CMake: `doc/book/build.sh pdf`. The first stage alone is `doc/book/build.sh tex`, and
+or with CMake: `cmake -S . -B build/book-cmake -DSILLYDES_BOOK=ON`, then
+`cmake --build build/book-cmake --target book`, which writes `book/SillyDES.pdf` in that build
+directory. The first stage alone is `doc/book/build.sh tex`, and
 `doc/book/build.sh draft doc/book/34-aes-core.md` sets one chapter or a few, to `build/book/draft.pdf`,
 which is the quick way to look at a change; references to other chapters stay open in a draft. The
 whole book takes about half a minute, and two builds of the same text give the same file, byte for
 byte.
 
-It needs pandoc (3.0 or newer), LuaLaTeX with latexmk and the KOMA-Script classes, and the fonts Latin
-Modern and DejaVu. On Debian and Ubuntu:
+It needs pandoc (3.0 or newer; the workflows install 3.7.0.2), LuaLaTeX with latexmk and the
+KOMA-Script classes, and the fonts Latin Modern and DejaVu. On Debian and Ubuntu:
 
 ```sh
-sudo apt install pandoc texlive-luatex texlive-latex-extra texlive-fonts-recommended \
-     texlive-plain-generic texlive-lang-english latexmk lmodern fonts-dejavu
+sudo apt install pandoc texlive-luatex texlive-latex-recommended texlive-latex-extra latexmk \
+     lmodern fonts-lmodern fonts-dejavu poppler-utils
 ```
 
 The diagrams need nothing more as long as they do not change: their figures are in the repository.
@@ -62,6 +64,22 @@ read at the size of the page.
 The date on the title page is the date of the last commit, or of today while the tree has changes
 that are not committed, and the version is `PACKAGE_VERSION` in `src/version.h`. With `BOOK_DEBUG=1`
 in the environment the first stage prints how it measured the columns of every table.
+
+## The book in the workflows: CI_BOOK
+
+The repository variable `CI_BOOK` decides whether the workflows build a new book. Unset or anything
+but `false`, they do; a run started by hand follows the variable as well.
+
+| `CI_BOOK` | A push | A release |
+|---|---|---|
+| unset or `true` | [book.yml](../.github/workflows/book.yml) checks that the book is in step with the documents, builds it and keeps it as the artifact `book` of the run | [release.yml](../.github/workflows/release.yml) checks the same, builds the book from the tagged commit, attaches it as `sillydes-X.Y.Z-book.pdf` with its SHA-256 in `SHA256SUMS` and an attestation of its build provenance, and stops when the PDF title or the title page does not name the version |
+| `false` | `book.yml` builds nothing and says so in its summary | the release carries the book of the latest earlier release that has one, unchanged and under its own name (`sillydes-A.B.C-book.pdf`), after checking its attestation, and its notes say so; a release stops when no earlier release has a book |
+
+`book.yml` runs on a push of a branch that changes a Markdown document, anything in `doc/`,
+`src/version.h`, the licences or the workflow itself. `doc/` counts as documents for `build.yml` and
+for the record of `tools/ci_record.sh`, so a change to the book starts no build of the code. Before
+each push or tag the owner is asked "with or without a new book?", and the runner monitor sets
+`CI_BOOK` to the answer, as it sets `CI_MACOS` (the skill runner-driven-development).
 
 ## Keeping the book in step with the documents
 
@@ -83,26 +101,17 @@ section or the chapter named there.
 
 After a change to the documents:
 
-1. `cmake --build build --target book_check` (or `doc/book/build.sh check`) lists the sections that
-   changed since they were carried into the book, with the place of each in the book and the `git diff`
-   that shows the change. It also lists a section that is new and a label that went missing.
+1. `doc/book/build.sh check` (or the target `book_check`) lists the sections that changed since they
+   were carried into the book, with the place of each in the book and the `git diff` that shows the
+   change. It also lists a section that is new and a label that went missing.
 2. Make the same change in the chapter. A changed figure is replaced where the book names it; a new
    section gets a place and its label.
-3. `doc/book/build.sh sync` records the documents as carried over, and
-   `cmake --build build --target book` builds the PDF. Commit the chapters, `sources.tsv`, the figures
-   and the PDF together.
+3. `doc/book/build.sh sync` records the documents as carried over, and `doc/book/build.sh pdf` builds
+   the PDF to look at. Commit the chapters, `sources.tsv` and the figures together with the documents.
 
 A section that the book leaves out on purpose (a table of contents, a list of the other documents)
 has `omit` in the third column of `sources.tsv`. That column may be set by hand, and `sync` keeps
 it; a change to a section that is left out is still listed, so that it can be judged.
-
-The PDF is built again for every release (the release procedure names the step), and whenever the
-documents change in between.
-
-The release workflow attaches `doc/SillyDES.pdf` of the tagged commit to the GitHub Release as
-`sillydes-X.Y.Z-book.pdf`, with its SHA-256 in `SHA256SUMS` and an attestation of its build
-provenance. It stops when the PDF title and the title page do not name the version of the tag: a
-release does not go out with the book of the release before it.
 
 ## How the manuscript is written
 

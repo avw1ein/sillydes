@@ -96,7 +96,8 @@ and is looked into before a commit:
 
 CI (`.github/workflows/build.yml`, `.github/workflows/constant-time.yml`,
 `.github/workflows/unicode.yml`, `.github/workflows/release.yml`) runs the same
-builds on the runners. `build` starts on a push of a branch that changes more than documents, and by hand
+builds on the runners, and `.github/workflows/book.yml` checks that this book is in step with the
+documents and builds it. `build` starts on a push of a branch that changes more than documents, and by hand
 (`gh workflow run build.yml`); its first job, `gate`, skips the others for code that passed before, and
 its last, `record`, records the code that passed (@sec:te-7). A macOS job runs only with macOS
 (`CI_MACOS`, @sec:te-7):
@@ -115,7 +116,8 @@ its last, `record`, records the code that passed (@sec:te-7). A macOS job runs o
 | `interop` | all seven builds (five without macOS) | @sec:te-6, files of both formats |
 | `constant-time` (workflow) | on a push of a branch that changes its code (@sec:te-5 has the paths), by hand (no schedule at present) | 21 jobs: the gate, `valgrind` on x86-64 and arm64, g++ and clang++, `-O0`, `-O2`, `-O3`; `timing` on Linux x86-64 and arm64, macOS arm64 and Intel, and Windows x64 and arm64 at scale 10; `sanitize-macos` on macos-26; the record (18 without macOS) |
 | `unicode` (workflow) | on a push of a branch that changes the tables and what they depend on | downloads the data from unicode.org, checks it against stored SHA-256 sums; a separate workflow so that an outage of unicode.org cannot turn `build` red |
-| `release` (workflow) | on a version tag; by hand it is a dry run | five targets (four without macOS), each with the whole suite, and the interop between them; only for code that `build` passed; see the release procedure in @sec:maint-release and, for AI assistants, the make-release skill (`.github/skills/make-release/SKILL.md`) |
+| `book` (workflow) | ubuntu-24.04; on a push of a branch that changes a document, `doc/`, `src/version.h` or the licences, by hand | the check that this book is in step with the documents and its build, the PDF as the artifact `book`; nothing when `CI_BOOK` is `false` (@sec:te-7) |
+| `release` (workflow) | on a version tag; by hand it is a dry run | five targets (four without macOS), each with the whole suite, and the interop between them; only for code that `build` passed; this book, new or that of an earlier release (`CI_BOOK`); see the release procedure in @sec:maint-release and, for AI assistants, the make-release skill (`.github/skills/make-release/SKILL.md`) |
 
 ## Rules for writing a test {#sec:te-2}
 
@@ -452,11 +454,11 @@ skill, a file of the repository (`.github/skills/runner-driven-development/SKILL
 other files that are written down for AI assistants.
 
 **One run for one piece of code.** A push that changes only documents (`*.md`, `.github/skills/`,
-`.claude/`, `doc/`, `LICENSE`) starts no workflow, and a tag starts only `release.yml`. A run of
+`.claude/`, `doc/`, `LICENSE`) starts no workflow but `book.yml`, and a tag starts only `release.yml`. A run of
 `.github/workflows/build.yml` or `.github/workflows/constant-time.yml` whose jobs
 all pass leaves a record, an artifact named after the workflow and the fingerprint of the code
-(`tools/ci_record.sh`: the SHA-256 of every file of the commit but the documents and the
-book, kept 90 days). Its first job, `gate`, looks for that record; a run for code that passed before, as
+(`tools/ci_record.sh`: the SHA-256 of every file of the commit but the documents, kept
+90 days). Its first job, `gate`, looks for that record; a run for code that passed before, as
 after the fast-forward merge into `main` of a branch that passed, skips its other jobs and has no logs to
 read: the logs of the run that passed are those of that code. A run started by hand runs everything.
 `release.yml` publishes only code with the record of `build.yml`. So code goes to a branch first, and to
@@ -471,6 +473,14 @@ decides once, so a rerun keeps the decision. A run without macOS leaves the reco
 the presets `universal` and `ci` on a Mac) needs a run with macOS, and so does a release with a macOS binary,
 which asks for the record of such a run. A release without macOS has four binaries and four SBOMs besides
 the book, and its notes say so.
+
+**With or without a new book.** This book (`book.yml`, and the job `book` of `release.yml`) is built when
+the repository variable `CI_BOOK` is unset or anything but `false`; a run started by hand follows it too.
+The summary of the run says which, and gives the title and the number of pages of the PDF, which the run
+keeps as its artifact `book`. Its build stops on a manuscript that is not in step with the documents, a
+reference without a target, a link to a file or a diagram without its figure; it runs no test of the
+program. A release with `CI_BOOK` false carries the book of the latest earlier release that has one, after
+checking its attestation, and its notes say so.
 
 Facts about the runners:
 
@@ -488,7 +498,7 @@ Facts about the runners:
   for each attempt: `gh run view` shows a stale attempt right after a rerun.
 - **Runner labels.** Every label is pinned, never `*-latest` for a build: `ubuntu-24.04`, `ubuntu-24.04-arm`,
   `macos-26` (arm64), `macos-15-intel`, `windows-2025-vs2026` and `windows-11-arm` for `build.yml` and
-  `constant-time.yml`, `ubuntu-24.04` for `unicode.yml`; `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
+  `constant-time.yml`, `ubuntu-24.04` for `unicode.yml` and the book; `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
   release builds (the glibc that the static binaries carry) and the same static builds in `build.yml`, with
   the same two macOS and two Windows labels; `ubuntu-latest` for the jobs that build nothing (the gates,
   the records and the jobs of `release.yml` that only check, attest or publish). The Windows and macOS

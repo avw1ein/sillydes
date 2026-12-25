@@ -20,7 +20,27 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
-Nothing has been added after release 5.3.6.
+**File format: unchanged (5.2.0 and 5.3.0).**
+
+### Added {-}
+
+- **The workflow `book`** checks that this book is in step with the documents and builds it on a push of
+  a branch that changes the documents, the manuscript or the version, when the repository variable
+  `CI_BOOK` is not `false`; the PDF is the artifact `book` of the run.
+- **Every release carries this book, new or that of an earlier release.** With `CI_BOOK` unset or `true`,
+  the release workflow checks that the book is in step with the documents, builds it from the tagged
+  commit and attaches it as `sillydes-X.Y.Z-book.pdf`, with its SHA-256 in `SHA256SUMS` and an
+  attestation of its build provenance; it stops when the PDF title or the title page does not name the
+  version. With `CI_BOOK` false, the release carries the book of the latest earlier release that has one,
+  unchanged and under its own name, after checking its attestation, and its notes say so.
+
+### Changed {-}
+
+- **The PDF of this book is not part of the repository**: `doc/SillyDES.pdf` is removed, the workflows
+  build the book, and `doc/book/build.sh pdf` writes `build/book/SillyDES.pdf` (the target `book` writes
+  `book/SillyDES.pdf` in its build directory).
+- The notes of a release say what the binaries are: the Linux binaries static PIEs, the Windows binaries
+  with their C++ runtime, the macOS binary universal and signed ad hoc with the hardened runtime.
 
 ## Version 5.3.6 (2026-12-19) {#sec:cl-5-3-6}
 

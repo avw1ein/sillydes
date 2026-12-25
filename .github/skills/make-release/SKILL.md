@@ -1,6 +1,6 @@
 ---
 name: make-release
-description: Publish a new SillyDES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the release commit on a branch whose build workflow must pass before the merge, the book, the tag-triggered release workflow on the Linux, macOS and Windows runners (x86-64 and arm64) with its interop check, SBOMs, attestations and checksums, the release with or without macOS, and how to recover from a failed run.
+description: Publish a new SillyDES release. Use when asked to make, cut, publish or tag a release, bump the version, or "release X.Y.Z". Knows the two separate versions (program version vs file format version), the files each one touches, the local checks, the release commit on a branch whose build workflow must pass before the merge, the book (a new one, or that of an earlier release: CI_BOOK), the tag-triggered release workflow on the Linux, macOS and Windows runners (x86-64 and arm64) with its interop check, SBOMs, attestations and checksums, the release with or without macOS, and how to recover from a failed run.
 ---
 
 # Making a SillyDES release
@@ -11,9 +11,11 @@ own system and architecture, opens the files of every binary with every other (`
 on `macos-26` and on `macos-15-intel`, so both of its slices), generates a CycloneDX SBOM for each binary,
 attests the build provenance and the SBOM of each, and creates the GitHub Release with the five binaries
 (`sillydes-X.Y.Z-linux-x86_64`, `-linux-arm64`, `-macos-universal`, `-windows-x86_64.exe`,
-`-windows-arm64.exe`), their `.cdx.json` files, the book (`sillydes-X.Y.Z-book.pdf`, the `doc/SillyDES.pdf`
-of the tagged commit) and `SHA256SUMS`. With the repository variable `CI_MACOS` set to `false` the macOS
-binary is left out: four binaries and four SBOMs besides the book, and the notes say so.
+`-windows-arm64.exe`), their `.cdx.json` files, the book and `SHA256SUMS`. With the repository variable
+`CI_MACOS` set to `false` the macOS binary is left out: four binaries and four SBOMs besides the book, and
+the notes say so. The book is `sillydes-X.Y.Z-book.pdf`, built from the tagged commit and attested, when the
+repository variable `CI_BOOK` is not `false`; with `CI_BOOK` false the release carries the book of the latest
+earlier release that has one, unchanged and under its own name, and the notes say so.
 
 Every check before the push runs on the local machine (`tools/check_local.sh`). The release commit goes on a
 branch; its push runs [build.yml](../../workflows/build.yml) (and `constant-time.yml` and `unicode.yml` when
@@ -114,9 +116,14 @@ Determine these before touching anything. Take them from the request; ask the us
    book, and its notes say that it has no macOS binary (the runner-driven-development skill, "With or
    without macOS"). Each brief carries the answer as its line `macOS: yes | no`, and the monitor sets the
    variable.
-6. **Go-ahead for the irreversible part** (step 5 below). If the request already says to publish,
-   proceed after a one-paragraph summary; otherwise ask once, stating version, format decision, macOS
-   and the commit SHA.
+6. **With or without a new book?** Ask together with the question about macOS, for the branch run and for
+   the tag. A new book (`CI_BOOK` unset or `true`) is built by `book.yml` on the push of the branch and by
+   the release from the tagged commit; without one, `book.yml` does nothing and the release carries the book
+   of the latest earlier release (and stops if there is none). Each brief carries the answer as its line
+   `Book: yes | no`, and the monitor sets `CI_BOOK` (the skill update-book has the book).
+7. **Go-ahead for the irreversible part** (step 5 below). If the request already says to publish,
+   proceed after a one-paragraph summary; otherwise ask once, stating version, format decision, macOS,
+   the book and the commit SHA.
 
 ## 2. Pre-flight checks (stop and report on any failure)
 
@@ -178,9 +185,9 @@ gh auth status
    that TESTING.md names as skipped on this machine. `build/ci/sillydes` with no arguments must print the
    new version; check the SBOM's `metadata.component.version` in `build/ci/sillydes.cdx.json` (the build
    `ci` makes it). The build directory is git-ignored; never commit anything from it.
-8. Bring the book in step (the skill update-book has the steps). The book is part of the release:
-   `doc/SillyDES.pdf` at the tag has the version of the release on its title page and the release in
-   its release history.
+8. Bring the book in step (the skill update-book has the steps). The book is part of the release: the
+   book that the release builds from the tag has the version of the release on its title page and the
+   release in its release history.
    - The new section of `CHANGELOG.md` goes into `doc/book/81-release-history.md` as the first
      release, `## Version X.Y.Z (YYYY-MM-DD) {#sec:cl-X-Y-Z}`, with its subsections as
      `### Documentation {-}` and its text in the terms of the book (`@sec:` references, no names of
@@ -192,35 +199,39 @@ gh auth status
    - The title page takes the version from `PACKAGE_VERSION` and, while the tree has changes that are
      not committed, the date of today. Check both, and the release in the history:
      ```sh
-     pdftotext -l 1 doc/SillyDES.pdf - | grep -E 'Version X\.Y\.Z|20[0-9]{2}'
-     pdftotext doc/SillyDES.pdf - | grep -c 'Version X\.Y\.Z (YYYY-MM-DD)'    # 2: the contents and the appendix
+     pdftotext -l 1 build/book/SillyDES.pdf - | grep -E 'Version X\.Y\.Z|20[0-9]{2}'
+     pdftotext build/book/SillyDES.pdf - | grep -c 'Version X\.Y\.Z (YYYY-MM-DD)'    # 2: the contents and the appendix
      ```
+   - The release workflow builds the book again from the tagged commit when `CI_BOOK` says so, and stops
+     when it is not in step with the documents.
    - `rm -rf build` in step 7 removes a Mermaid command line that was installed under
      `build/book/tools`. It is needed only when a diagram changed (`doc/README.md`); to keep it, move
      `build/book/tools` aside before step 7 and back after it.
-   - Without pandoc and LuaLaTeX on the machine, bring the chapters in step, run `sync`, and tell the
-     user that the PDF still has to be built: a release does not go out with a book of the release
-     before it.
-9. Commit only the intended files, on the branch, with a message such as `Release X.Y.Z` and the
+   - Without pandoc and LuaLaTeX on the machine, bring the chapters in step and run `sync`: the
+     workflows build the PDF (`book.yml` on the push of the branch, the release from the tag).
+9. Commit only the intended files (the chapters and `doc/book/sources.tsv` among them), on the branch, with a message such as `Release X.Y.Z` and the
    co-author trailer. The commit must contain no unrelated changes. Not on `main`: a release commit there
    is code that no run has passed, and it costs a whole run of `build.yml` of its own.
 
 ## 4. Push the branch, let it pass, and merge it into main
 
-The brief for the runner monitor, as its `Do:` line, with `build` (and `constant-time` and `unicode` when the
-branch changes their files) as the workflows to expect and a time budget of 90 minutes:
+The brief for the runner monitor, as its `Do:` line, with `build` and `book` (and `constant-time` and
+`unicode` when the branch changes their files) as the workflows to expect and a time budget of 90 minutes;
+with `Book: no`, `book` runs and does nothing:
 
 ```text
-Push the branch <branch> (git push origin <branch>) and watch the runs that the push starts (build, and
-constant-time or unicode if they start). When all of them have succeeded, merge the branch into main
+Push the branch <branch> (git push origin <branch>) and watch the runs that the push starts (build and
+book, and constant-time or unicode if they start). When all of them have succeeded, merge the branch into main
 without a merge commit (git push origin <branch>:main; it is refused if main has moved: then report that
 and stop) and watch the runs that this push starts. The jobs of build and constant-time should be skipped
 (the summary of their job gate says that this code passed before); report for each run whether they were.
+Report the lines Title and Pages of the summary of the book run.
 ```
 
 After the report, bring the local `main` up to date (`git checkout main && git merge --ff-only origin/main`).
 Fix a failure forward with a normal commit on the branch and a new hand-off. Do not tag until `build.yml` has
-passed the code of the release commit (all 22 of its jobs with macOS, 18 without).
+passed the code of the release commit (all 22 of its jobs with macOS, 18 without), and, with a new book,
+`book.yml` its documents.
 
 A release dry run is needed only when `release.yml`, or a build command of the release, changed since the
 last release: the five release builds are in `build.yml` with the same commands. Then the monitor starts it on
@@ -260,12 +271,12 @@ release, with this `Do:` line, `release` as the workflow to expect and a time bu
 
 ```text
 The owner has given the go-ahead for release X.Y.Z. Push the tag vX.Y.Z (git push origin vX.Y.Z) and
-watch the release run of the tag (the line macOS: of the brief says what CI_MACOS must be before the
-push). When it has succeeded, run the commands of section 6 of
+watch the release run of the tag (the lines macOS: and Book: of the brief say what CI_MACOS and CI_BOOK
+must be before the push). When it has succeeded, run the commands of section 6 of
 .github/skills/make-release/SKILL.md for vX.Y.Z and report their output: the release URL, the names of
 the assets, the result of sha256sum -c, the result of each gh attestation verify, the banner line, the
 decryption of hello.sdes by the arm64 binary under qemu-aarch64 -cpu max, the
-three hashes of the book, and the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
+title of the book, and the SHA-256 of each binary. Remove the temporary directory. If the run fails, report which job and the
 tail of its log, and do nothing else: delete no tag and no release.
 ```
 
@@ -274,18 +285,21 @@ pushes nothing else; the owner pushes the tag (`git push origin vX.Y.Z`), and a 
 watch the run that exists and verify the release.
 
 The tag must point at a commit on `main` whose code `build.yml` passed. The workflow then: reads `CI_MACOS`
-once (the summary of `prepare` names the choice); checks that the tagged commit is on `main`, that
-`build.yml` passed its code (the record of `tools/ci_record.sh`: `build`, or without macOS also
-`build-nomacos`), and the tag against `PACKAGE_VERSION`, the changelog and the book (`prepare`: the PDF title
-and the title page of `doc/SillyDES.pdf` must name the version, read with `pdfinfo` and `pdftotext`); builds
+and `CI_BOOK` once (the summary of `prepare` names the choices, and the book that the release carries);
+checks that the tagged commit is on `main`, that `build.yml` passed its code (the record of
+`tools/ci_record.sh`: `build`, or without macOS also `build-nomacos`), and the tag against `PACKAGE_VERSION`
+and the changelog (`prepare`); builds
 and tests on each target (`build`: the `ci` preset with `-DSILLYDES_STATIC=ON` on Ubuntu 22.04 and its arm64
 twin, the `universal` preset on macOS, MSVC on Windows x64 and arm64 with `SILLYDES_EXPECT_DIT=1` on arm64),
 checks that the banner names the version, makes the interop files, generates the SBOM with
 `tools/gen_sbom.sh` and names the files after the release; opens the interop files of all binaries on each
 runner, the macOS binary on an arm64 and an Intel Mac (`interop`; without macOS four binaries on four
 runners); attests the build provenance and the SBOM of each binary
-(`attest`, one job per file, `actions/attest` without and with `sbom-path`) and the build provenance
-of the book (`attest-book`); and, when all of that succeeded, writes `SHA256SUMS` over the binaries,
+(`attest`, one job per file, `actions/attest` without and with `sbom-path`); with a new book checks that
+it is in step with the documents, builds it on `ubuntu-24.04`, checks that its PDF title and its title page
+name the version, read with `pdfinfo` and `pdftotext` (`book`), and attests its build provenance
+(`attest-book`), and without a new book downloads the book of the earlier release and checks its
+attestation (`book`); and, when all of that succeeded, verifies the attestations, writes `SHA256SUMS` over the binaries,
 the SBOMs and the book and runs `gh release create --verify-tag --notes-file` with the
 changelog section and a note that Windows and macOS binaries are not signed (`publish`). The Linux
 binaries are static PIEs (`file` must say `static`; `ldd` says `statically linked`; the workflow checks it), so
@@ -303,18 +317,8 @@ gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes  
 gh attestation verify "$d/sillydes-X.Y.Z-linux-x86_64" --repo avw1ein/sillydes --predicate-type https://cyclonedx.org/bom   # SBOM
 chmod +x "$d/sillydes-X.Y.Z-linux-x86_64" && "$d/sillydes-X.Y.Z-linux-x86_64" | head -1   # banner shows X.Y.Z
 chmod +x "$d/sillydes-X.Y.Z-linux-arm64" && qemu-aarch64 -cpu max "$d/sillydes-X.Y.Z-linux-arm64" act=dm in=hello.sdes out="$d/hello-arm64.txt" key=sample.key && head -c 7 "$d/hello-arm64.txt"   # Hello, on a CPU with BTI
-gh attestation verify "$d/sillydes-X.Y.Z-book.pdf" --repo avw1ein/sillydes                                                  # the book: build provenance
-pdfinfo "$d/sillydes-X.Y.Z-book.pdf" | grep '^Title'                                      # SillyDES X.Y.Z
-```
-
-The book at the tag and the book attached to the release are the one that was built for the
-release: the blob of `doc/SillyDES.pdf` on GitHub, the attached file and the blob of the release
-commit have one hash.
-
-```sh
-gh api "repos/avw1ein/sillydes/contents/doc/SillyDES.pdf?ref=vX.Y.Z" --jq '"\(.sha) \(.size)"'
-git hash-object "$d/sillydes-X.Y.Z-book.pdf"
-git rev-parse vX.Y.Z:doc/SillyDES.pdf                                    # the same hash, three times
+b=$(cd "$d" && ls sillydes-*-book.pdf)                                       # sillydes-X.Y.Z-book.pdf, or the book of an earlier release
+gh attestation verify "$d/$b" --repo avw1ein/sillydes && pdfinfo "$d/$b" | grep '^Title'   # build provenance; SillyDES X.Y.Z for a new book
 ```
 
 Do the two attestation commands for each of the five binaries (four without macOS), or at least for one per system.
@@ -325,7 +329,7 @@ release. A dry run skips the provenance step: if it fails on the tag, nothing is
 is older (the packages of cli.github.com are current).
 
 Report to the user: the release URL, the commit SHA, the SHA-256 of each binary, whether a format
-was added, and that the book at the tag has the version of the release. Clean up the temp directory.
+was added, and which book the release carries (a new one names the version of the release). Clean up the temp directory.
 
 ## 7. When something goes wrong
 

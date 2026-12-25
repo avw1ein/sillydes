@@ -141,10 +141,13 @@ binary, made by the release workflow in a job of its own from the binary that th
 tested: its build provenance (which workflow and commit made it, on a runner hosted by GitHub) and its
 SBOM. `SHA256SUMS` lies in the release next to the binaries: it shows that a download is undamaged, and
 whoever can replace a binary there can replace the sums with it. That a binary is the one the workflow
-built from the tagged commit is what the attestations show. The book,
-`sillydes-X.Y.Z-book.pdf`, is in `SHA256SUMS` and has a build provenance attestation as well, from
-the first release after 5.3.2 on; the book of 5.3.2 was attached after that release was published and
-is the file `doc/SillyDES.pdf` of its tag (`git rev-parse v5.3.2:doc/SillyDES.pdf` and
+built from the tagged commit is what the attestations show. The book, `sillydes-V-book.pdf`, is in
+`SHA256SUMS` as well and has one attestation, its build provenance
+(`gh attestation verify sillydes-V-book.pdf --repo avw1ein/sillydes`), from the first release after 5.3.2
+on. V is the release whose workflow attested it; a release made without a new book (the repository
+variable `CI_BOOK`) carries the book of an earlier release, unchanged, with the attestation of that
+release, and its notes say so. The book of 5.3.2 was attached after that release was published and is the
+file `doc/SillyDES.pdf` of its tag (`git rev-parse v5.3.2:doc/SillyDES.pdf` and
 `git hash-object sillydes-5.3.2-book.pdf` give the same hash).
 
 ```sh
