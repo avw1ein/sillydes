@@ -272,7 +272,7 @@ flowchart TD
     getphrase --> same{"in and out are<br/>the same file?"}
     same -- yes --> e6["exit 6"]
     same -- no --> haskey{"key= given?"}
-    haskey -- yes --> readkey["readkeyfile, exit 5 if faulty"]
+    haskey -- yes --> readkey["readkeyfile, exit 5 if faulty<br/>warning if others can read it"]
     haskey -- no --> read
     readkey --> read["readfile(in), exit 1 on error"]
     read --> enc{"encrypting?"}

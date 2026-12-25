@@ -345,7 +345,7 @@ The second goes from the key file to the end of the run.
 
 ```mermaid
 flowchart TD
-    haskey{"key= given?"} -- yes --> readkey["readkeyfile, exit 5 if faulty"]
+    haskey{"key= given?"} -- yes --> readkey["readkeyfile, exit 5 if faulty<br/>warning if others can read it"]
     haskey -- no --> read
     readkey --> read["readfile(in), exit 1 on error"]
     read --> enc1{"encrypting?"}
