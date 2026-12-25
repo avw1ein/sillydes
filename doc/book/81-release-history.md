@@ -52,6 +52,27 @@ file.
 - The notes of a release say what the binaries are: the Linux binaries static PIEs, the Windows binaries
   with their C++ runtime, the macOS binary universal and signed ad hoc with the hardened runtime.
 
+### Analysis {-}
+
+- **The bound with ideal primitives** (@sec:a53-5-10). In a model that takes HMAC-SHA-512 for a keyed
+  random function and AES-128 for an ideal cipher, against an attacker without a quantum computer, a file
+  that the key holder did not make is accepted with a probability that reaches 1 only at about $2^{512}$
+  evaluations of HMAC-SHA-512, with no factor of the number of files, and the confidentiality holds up to
+  about $2^{253}$ evaluations of AES-128 divided by the number of blocks in all, $2^{223}$ for 64 GiB of
+  files. From HMAC-SHA-512 as a PRF for many keys at once the integrity reaches about $2^{511}$, if the key
+  search is the best attack on it.
+- **More than one key file** (@sec:a53-5-11): the same terms for any number of key files, with the
+  evaluations of HMAC-SHA-512 at about $2^{511.4}$ for $2^{64}$ files in all.
+- **AES-256-GCM beside format 5.3.0** (@sec:a53-10-4): the attacks on both, each with its work, data and
+  memory, and the bounds for many keys of both.
+- @Sec:a53-13, item 8: not more than about $2^{62}$ files under one key file, since the proofs of the
+  confidentiality end near $2^{62.6}$ files.
+- **Two scripts check the bounds.** `tools/bound_figures.py` computes the figures of
+  [@sec:a53-5-9; @sec:a53-5-10; @sec:a53-5-11; @sec:a53-10-4] with exact arithmetic, and sets the union
+  bounds of @sec:a53-5-11 beside the exact distribution in 1272 cases; `tools/toy_format.py` runs the
+  worlds of the derivations of [@sec:a53-5-10; @sec:a53-5-11] at toy sizes, with attacks beside the terms.
+  Both need Python 3 and nothing else, run by hand and are not part of the test suite.
+
 ### Documentation {-}
 
 - **A command that makes a key file with eight random keys** on Linux and macOS (@sec:rd-7-key-file).
