@@ -20,6 +20,10 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
+Nothing has been added after release 5.3.7.
+
+## Version 5.3.7 (2026-12-26) {#sec:cl-5-3-7}
+
 **File format: unchanged (5.2.0 and 5.3.0).**
 
 ### Added {-}
