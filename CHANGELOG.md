@@ -11,6 +11,11 @@ the section of the tag's version as the text of the GitHub Release.
 
 ## [Unreleased]
 
+### Documentation
+
+- **The build of the book** stops on a reference that would be printed as `??`, as a range from a chapter to a
+  section is; the two ends of a range are both chapters or both sections (doc/README.md).
+
 ## [5.3.7] - 2026-12-26
 
 **File format: unchanged (5.2.0 and 5.3.0).**

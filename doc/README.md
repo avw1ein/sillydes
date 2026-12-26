@@ -122,7 +122,8 @@ The chapters are pandoc Markdown. Formulas are written as in the documents, `$..
   repository is named in code, `src/keys.cpp`, where the text is about that file.
 - **References** are written with the label: `@sec:a53-6-2` gives "section 12.6.2",
   `[@sec:a53-6-2; @sec:a53-13]` gives "sections 12.6.2 and 12.13", and `[@sec:a53-6-1; to @sec:a53-6-3]`
-  gives "sections 12.6.1 to 12.6.3". With a capital, `@Sec:a53-6-2`, the word starts a sentence. Chapters have labels that start with `ch:`, parts with `part:`, figures
+  gives "sections 12.6.1 to 12.6.3"; the two
+  ends of a range are both chapters or both sections, and the build stops otherwise. With a capital, `@Sec:a53-6-2`, the word starts a sentence. Chapters have labels that start with `ch:`, parts with `part:`, figures
   with `fig:`. The numbers come from LaTeX, so no heading and no reference carries a number in the
   manuscript.
 - **Headings.** `#` is a chapter, `##` a section, `###` a subsection. The label follows the title:

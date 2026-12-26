@@ -20,7 +20,10 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
-Nothing has been added after release 5.3.7.
+### Documentation {-}
+
+- **The build of the book** stops on a reference that would be printed as `??`, as a range from a chapter to a
+  section is; the two ends of a range are both chapters or both sections.
 
 ## Version 5.3.7 (2026-12-26) {#sec:cl-5-3-7}
 
