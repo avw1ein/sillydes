@@ -10,11 +10,11 @@ What you get, with a key file of random keys, in either format:
 
 - **A 512-bit key.** The best approach known is to try every key: about $2^{512}$ guesses, or about $2^{256}$ steps on a quantum computer (Grover's algorithm). For AES-256 the figures are $2^{256}$ and $2^{128}$.
 - **Authentication.** A file that was changed, damaged or opened with the wrong key is refused before anything is decrypted.
-- **Expensive guessing.** One guess at a key file takes about 94 times as long as a guess at an AES-256 key in format 5.3.0 and about 120 times as long in format 5.2.0; one guess at a phrase takes 2 GiB of memory and about 7.5 seconds, or about 2 seconds when the file was made with Argon2id (@sec:rd-2-5).
+- **Expensive guessing.** One guess at a key file takes about 25 times as long as a guess at an AES-256 key in format 5.3.0 and about 30 times as long in format 5.2.0; one guess at a phrase takes 2 GiB of memory and about 7.5 seconds, or about 2 seconds when the file was made with Argon2id (@sec:rd-2-5).
 
 What you pay:
 
-- **Speed.** About 54 MB/s in format 5.3.0, 33 to 170 times slower than AES-256 on the same computer, and about 14 MB/s in format 5.2.0, 100 to 700 times slower.
+- **Speed.** About 150 MB/s in format 5.3.0 and 110 MB/s on one core, where AES-256 is 16 to 84 times faster on the same computer, and about 15 MB/s in format 5.2.0, where it is 120 to 620 times faster.
 - **Review.** SillyDES is a hobby project, and nobody else has reviewed either construction. The figures above are those of the best attacks known: no attack on either format is known that does better than trying every key. How far they are proven is in [@sec:a53-5-9; @sec:a53-5-10; @sec:a53-5-11]: for format 5.3.0 the proofs reach the full key length for authentication but not for secrecy, and format 5.2.0 rests on cost estimates.
 
 If you need a standard, reviewed cipher, use AES-256. Its $2^{128}$ against a quantum computer is already beyond any foreseeable machine. Format 5.3.0 has AES-128 in its layers, and that does not make it AES: the standard cipher is one step of it, and the construction around that step is SillyDES's own. @Sec:a53-10-4 puts the attacks on AES-256-GCM beside those on format 5.3.0, each with its work, data and memory.
@@ -68,21 +68,24 @@ The first table says what takes time in SillyDES and who pays for it. The second
 
 | | Cost | Who pays |
 |---|---|---|
-| Encrypting and decrypting | about 54 MB/s in format 5.3.0 and about 14 MB/s in format 5.2.0; AES has its own instructions in modern CPUs, DES has none | you. An attacker never runs the cipher, because a guess is checked on the tag |
-| One guess at a key file | the tag check of the smallest file: about 1.2 microseconds in format 5.3.0, 94 times an AES-256 guess, and about 1.5 microseconds in format 5.2.0, about 120 times ([@sec:a53-5-4; @sec:a52-5-4]) | the attacker, a little: about 7 bits on top of the 512 (6.6 in format 5.3.0) |
+| Encrypting and decrypting | about 150 MB/s in format 5.3.0 and about 15 MB/s in format 5.2.0; AES has its own instructions in modern CPUs, DES has none | you. An attacker never runs the cipher, because a guess is checked on the tag |
+| One guess at a key file | the tag check of the smallest file: on a CPU with SHA-512 instructions about 0.31 microseconds in format 5.3.0, 25 times an AES-256 guess, and about 0.38 microseconds in format 5.2.0, 30 times ([@sec:a53-5-4; @sec:a52-5-4]) | the attacker, a little: about 5 bits on top of the 512 (4.6 in format 5.3.0) |
 | One guess at a phrase | Argon2 with 2 GiB of memory, for every guess: about 7.5 seconds with Argon2i, which is the default, and about 2 seconds with Argon2id | the attacker, a lot. It is what protects a phrase, which holds far fewer bits than a key file (@sec:rd-7-phrase) |
 
-Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 5.3.0 as the `ci` preset builds it:
+Measured on an Intel Core Ultra 7 265 (20 cores, with AES and SHA-512 instructions) under Linux with program 5.4.0, built with GCC 14 as the Linux release is. On one core the program starts no threads; on all cores threads compute the tweaks ahead:
 
 | | Format 5.3.0 | Format 5.2.0 |
 |---|---|---|
-| 1 MiB with a key file, each way | 0.03 s | 0.08 s |
-| 16 MiB with a key file, each way | 0.31 s, about 54 MB/s (0.90 s with the bitsliced AES code, `-DSILLYDES_HW_AES=OFF`) | 1.19 s, about 14 MB/s |
+| 1 MiB with a key file, each way | 0.01 s | 0.08 s |
+| 16 MiB with a key file, each way, all cores | 0.11 s, about 150 MB/s | 1.10 s, about 15 MB/s |
+| The same on one core | 0.15 s, about 110 MB/s | 1.13 s, about 14.8 MB/s |
+| The same with the portable SHA-512 (`-DSILLYDES_SHA512=OFF`), as on a CPU without the instructions, all cores and one core | 0.14 s and 0.25 s | 1.12 s and 1.24 s |
+| The same with the bitsliced AES code (`-DSILLYDES_HW_AES=OFF`), all cores | 0.71 s to encrypt, 0.83 s to decrypt | no AES |
 | A phrase, default (Argon2i, 2 GiB, 6 passes, 4 lanes) | adds about 7.5 s | the same |
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s | the same |
 | Peak memory with a phrase | 2.0 GiB | 2.0 GiB |
 | File for a message of 1 byte | 216 bytes = 88 header + 64 block + 64 tag | 600 bytes = 280 + 256 + 64 |
-| One key guess (the tag check of the smallest file) against an AES-256 trial of 12.6 ns | 1.18 µs, 94 times | 1.48 µs, about 120 times |
+| One key guess (the tag check of the smallest file) against an AES-256 trial of 12.5 ns, on a CPU with SHA-512 instructions | 0.31 µs, 25 times | 0.38 µs, 30 times |
 
 The program flushes the output to the disk before the run ends. That is not in these times and depends on the drive: on this machine, with ext4 on an NVMe drive, it adds about 10 ms to a run of 1 MiB and about 16 ms to one of 16 MiB.
 

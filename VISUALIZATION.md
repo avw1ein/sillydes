@@ -1,4 +1,4 @@
-# SillyDES 5.3.7 in pictures: one block of format 5.3.0, layer by layer
+# SillyDES 5.4.0 in pictures: one block of format 5.3.0, layer by layer
 
 SillyDES reads and writes two file formats. These are the pictures of format 5.3.0 (AES-128 layers), which encryption writes unless the word `des` or the variable `SILLYDES_DES=1` asks for the other one; [VISUALIZATION-5.2.0.md](VISUALIZATION-5.2.0.md) has the pictures of format 5.2.0 (DES layers), with the same chapters, and section 10 here puts the two formats side by side. Format 5.3.0 is frozen: a change to it needs a new format name and magic.
 
@@ -772,7 +772,7 @@ per file, after the last block
   HMAC-SHA-512 under K_mac      1   (the tag, over the header and all blocks)
 ```
 
-One bar cell is one operation. A block costs 28 AES calls for 64 bytes, 0.4375 for a byte. Measured with a key file on an Intel Core Ultra 7 265 under Linux, one core, the build of the `ci` preset: 16 MiB take 0.31 s each way, about 54 MB/s, and 0.90 s with the portable AES code (`-DSILLYDES_HW_AES=OFF`).
+One bar cell is one operation. A block costs 28 AES calls for 64 bytes, 0.4375 for a byte. Measured with a key file on an Intel Core Ultra 7 265 under Linux with program 5.4.0: 16 MiB take 0.15 s each way on one core, about 110 MB/s, and 0.11 s, about 150 MB/s, where threads compute the tweaks ahead; 0.71 s to encrypt and 0.83 s to decrypt with the portable AES code (`-DSILLYDES_HW_AES=OFF`).
 
 ## 10. The two formats side by side
 
@@ -805,7 +805,7 @@ The program reads both formats and writes either. The scheme around the core is 
 | Tag | 64 bytes, HMAC-SHA-512 over header and blocks | the same |
 | Container for a message of 1 byte | 216 bytes = 88 + 64 + 64 | 600 bytes = 280 + 256 + 64 |
 | A phrase | Argon2i by default (2 GiB, 6 passes, 4 lanes), Argon2id with the word `argon2id` (2 GiB, 1 pass, 4 lanes) | the same |
-| 16 MiB with a key file, each way, on the machine of section 9 | 0.31 s | 1.19 s |
+| 16 MiB with a key file, each way, on the machine of section 9 | 0.11 s | 1.10 s |
 
 ---
 

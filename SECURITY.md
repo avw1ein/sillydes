@@ -81,7 +81,7 @@ beside those on format 5.3.0, each with its work, data and memory.
   blocks hibernation while it exists; `requirelock` on the command line, or `SILLYDES_REQUIRE_LOCK=1`, makes the program stop (error 15)
   when it cannot lock the table.
 - **Timing and cache observation on a shared machine.** The DES layers, the AES-128 layers (the
-  bitsliced code and the AES instructions of the CPU), the MAC compare, the key file decoding and
+  bitsliced code and the AES instructions of the CPU), SHA-512 (the portable code and the SHA-512 instructions), the MAC compare, the key file decoding and
   the canonical form of a phrase (the UTF-8 check, the Unicode normalisation, the count of its
   characters) are free of secret-dependent branches and addresses (checked with Valgrind, a
   disassembly report and a timing test; measured, not proved). Of a phrase such an observer can
@@ -110,11 +110,10 @@ beside those on format 5.3.0, each with its work, data and memory.
 ## What has not been verified
 
 No part of SillyDES has been reviewed by anyone outside the project. That holds for format 5.3.0
-as it does for format 5.2.0: the AES-128 code (bitsliced, and with the AES instructions of the CPU),
+as it does for format 5.2.0: the AES-128 code (bitsliced, and with the AES instructions of the CPU), the SHA-512 code (portable, and with the SHA-512 instructions of x86-64 and arm64), the threads that compute the tweaks ahead,
 the seven layers with the quarter shuffle, the key derivation of the format and the format itself
 are this project's own work, like the DES code and the DES construction. The tests check the AES-128
-code against the vectors of FIPS 197 and SP 800-38A and the two implementations against each other,
-and the keys, the cipher and the files of the format against known answers; they do not show that
+code against the vectors of FIPS 197 and SP 800-38A and the two implementations of AES-128 and of SHA-512 against each other, the cipher with and without threads against each other, and the keys, the cipher and the files of the format against known answers; they do not show that
 the construction is sound. Nobody else has checked the proofs for format 5.3.0 in ANALYSIS.md,
 sections 5.9 to 5.11; two scripts in [tools/](tools/) check their figures and run their derivations
 at toy sizes, which is evidence for them, not a proof.
@@ -140,13 +139,19 @@ Named, because a test machine cannot show them (details in [TESTING.md](TESTING.
 - that BTI is enforced on Linux arm64 where the file carries the marker (QEMU enforces it, as an arm64 CPU with BTI
   does; whether the kernel maps the program `PROT_BTI` is not observed). The marker is in the file when every part of
   the program has BTI: in a build over a C library built for BTI, and not in the release binary, whose static C library
-  (that of Ubuntu 22.04) has none;
+  (that of Ubuntu 24.04) has none;
 - the data-independent timing mode on Windows on arm64: it is switched on by trying the instruction (Windows reports no
   feature bit) and the runner's CPU, which has it, shows the bit set; a Windows arm64 CPU without the feature has not been
   seen, where the program is meant to skip the mode silently;
 - the program on a CPU without AES instructions: every test machine has them. The bitsliced AES-128 code is tested in
   every build, and a build without the code for the instructions (`-DSILLYDES_HW_AES=OFF`) runs the whole suite on it;
-  that a normal build finds no instructions on such a CPU and takes the bitsliced code has not been seen.
+  that a normal build takes the bitsliced code and the portable SHA-512 on a CPU without the instructions is seen on
+  CPUs that QEMU presents, not on a real one;
+- the SHA-512 instructions of x86-64 under Valgrind, which does not know them: that this code has no branch and no
+  address that depends on a secret rests on its source, on the disassembly report, in which its only branches count
+  rounds and blocks, and on the timing test on a CPU that has the instructions;
+- the SHA-512 instructions of x86-64 under Windows: the code is compiled there, and whether it runs depends on the
+  CPU of the runner, which the output of the unit tests says.
 
 ## Verifying a download
 

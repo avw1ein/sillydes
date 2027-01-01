@@ -1,4 +1,4 @@
-# SillyDES 5.3.7 in pictures: one block of format 5.2.0, layer by layer
+# SillyDES 5.4.0 in pictures: one block of format 5.2.0, layer by layer
 
 SillyDES reads and writes two file formats. These are the pictures of format 5.2.0 (DES layers), which encryption writes when the word `des` or the variable `SILLYDES_DES=1` asks for it; [VISUALIZATION.md](VISUALIZATION.md) has the pictures of format 5.3.0 (AES-128 layers), with the same chapters, and in its section 10 a table of the two formats side by side.
 
@@ -521,7 +521,7 @@ per file, before the first block
   HMAC pad states     2   (inner and outer, reused by all 40 calls)
 ```
 
-One bar cell is roughly eight operations. The DES calls dominate, which is where the measured throughput of about 14 MB/s comes from.
+One bar cell is roughly eight operations. The DES calls dominate, which is where the measured throughput of about 15 MB/s comes from.
 
 ---
 

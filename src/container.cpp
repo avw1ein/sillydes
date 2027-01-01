@@ -5,9 +5,11 @@
 
 #include <cstring>
 
+#include "platform.h"
 #include "sha512.h"
 #include "sillyaes_cipher.h"
 #include "sillydes_cipher.h"
+#include "tweak_ring.h"
 
 namespace {
 
@@ -38,12 +40,12 @@ struct Scheme520 {
   {
     SillyDesCipher cipher(km.key, salt);
     pad256(data, km.lenmask);
-    cipher.cbc_encrypt(data.data(), data.size(), iv);
+    cipher.cbc_encrypt(data.data(), data.size(), iv, tweak_workers(usable_cpus(), data.size(), SillyDesCipher::TWEAK_WORKERS));
   }
   void decrypt(uint8_t *p, size_t n, const uint8_t *salt, const uint8_t *iv) const
   {
     SillyDesCipher cipher(km.key, salt);
-    cipher.cbc_decrypt(p, n, iv);
+    cipher.cbc_decrypt(p, n, iv, tweak_workers(usable_cpus(), n, SillyDesCipher::TWEAK_WORKERS));
   }
   void unpad(Buf &data) const { unpad256(data, km.lenmask); }
 };
@@ -61,12 +63,12 @@ struct Scheme530 {
   {
     SillyAesCipher cipher(km.aeskey, km.maskkey);
     pad64(data, km.lenmask);
-    cipher.cbc_encrypt(data.data(), data.size(), iv);
+    cipher.cbc_encrypt(data.data(), data.size(), iv, tweak_workers(usable_cpus(), data.size(), SillyAesCipher::TWEAK_WORKERS));
   }
   void decrypt(uint8_t *p, size_t n, const uint8_t *, const uint8_t *iv) const
   {
     SillyAesCipher cipher(km.aeskey, km.maskkey);
-    cipher.cbc_decrypt(p, n, iv);
+    cipher.cbc_decrypt(p, n, iv, tweak_workers(usable_cpus(), n, SillyAesCipher::TWEAK_WORKERS));
   }
   void unpad(Buf &data) const { unpad64(data, km.lenmask); }
 };

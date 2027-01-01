@@ -71,12 +71,12 @@ Two further terms are used throughout: the **bare core** is one fixed instance o
 
 | What the core does | In a year | Whose core |
 |---|---|---|
-| AES-256 key trials, 12.6 ns each | $2^{51.2}$ | the attacker's, and he may have any number of them |
-| Guesses at a key file of format 5.3.0, 1.18 µs each | $2^{44.6}$ | the attacker's |
-| Guesses at a key file of format 5.2.0, 1.48 µs each | $2^{44.3}$ | the attacker's |
+| AES-256 key trials, 12.5 ns each | $2^{51.2}$ | the attacker's, and he may have any number of them |
+| Guesses at a key file of format 5.3.0, 0.31 µs each | $2^{46.5}$ | the attacker's |
+| Guesses at a key file of format 5.2.0, 0.38 µs each | $2^{46.2}$ | the attacker's |
 | Blocks through the core of format 5.3.0 alone, 0.25 µs each | $2^{46.8}$, which is $2^{52.8}$ bytes | the key holder's, and it is the only one |
-| Blocks of a file of format 5.3.0, 16 MiB in 0.31 s | $2^{44.6}$ | the key holder's |
-| Blocks of a file of format 5.2.0, 16 MiB in 1.22 s | $2^{40.6}$ | the key holder's |
+| Blocks of a file of format 5.3.0, 16 MiB in 0.15 s | $2^{45.6}$; $2^{46.1}$ with the threads that compute the tweaks ahead, 16 MiB in 0.11 s | the key holder's |
+| Blocks of a file of format 5.2.0, 16 MiB in 1.13 s | $2^{40.7}$ | the key holder's |
 
 A core makes texts about as fast as it tries keys. What differs is whose core it is: the attacker multiplies the first three rows by the machines he has, and nobody multiplies the last three.
 

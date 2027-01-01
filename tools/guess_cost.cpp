@@ -11,9 +11,10 @@
 // one 64-byte block before the tag: 9 compressions. Against AES-256 a guess is a key expansion and the
 // encryption of one block.
 //
-// Both sides use the fastest code at hand: OpenSSL's SHA-512 for the tag check, AES-NI intrinsics with
-// eight keys interleaved for AES-256. The program checks its AES against OpenSSL's AES_encrypt and its tag
-// check against the project's Hmac512, so the timed work is what the program and AES compute.
+// Both sides use the fastest code at hand: for the tag check the SHA-512 instructions of the CPU where it has
+// them, through the project's sha512_compress, and OpenSSL's SHA-512 beside it; AES-NI intrinsics with eight
+// keys interleaved for AES-256. The program checks its AES against OpenSSL's AES_encrypt and both of its tag
+// checks against the project's Hmac512, so the timed work is what the program and AES compute.
 //
 // x86-64 with AES-NI and OpenSSL 3 only. Not part of the program or of the tests:
 // -DSILLYDES_GUESS_COST=ON, target guess_cost. Run it on one core, e.g. taskset -c 2 ./guess_cost.
@@ -82,6 +83,39 @@ void hmac(const uint8_t key[64], const uint8_t *msg, size_t n, uint8_t out[64])
   SHA512_Final(out, &c);
 }
 
+const size_t MAX_BEFORE_TAG = 280 + 256;
+
+// SHA-512 of a pad of 128 bytes and a message, with the compression of the project on all blocks at once.
+void sha512_after_pad(const uint8_t key[64], uint8_t x, const uint8_t *msg, size_t n, uint8_t out[64], bool instructions)
+{
+  uint8_t b[128 + MAX_BEFORE_TAG + 17 + 127];
+  const size_t blocks = (128 + n + 17 + 127) / 128;
+  const __m128i pad = _mm_set1_epi8((char)x);
+  for (int i = 0; i < 64; i += 16) {
+    _mm_storeu_si128((__m128i *)(b + i), _mm_xor_si128(_mm_loadu_si128((const __m128i *)(key + i)), pad));
+    _mm_storeu_si128((__m128i *)(b + 64 + i), pad);
+  }
+  memcpy(b + 128, msg, n);
+  b[128 + n] = 0x80;
+  memset(b + 129 + n, 0, 128 * blocks - 129 - n);
+  const uint64_t bits = __builtin_bswap64((128 + n) * 8);
+  memcpy(b + 128 * blocks - 8, &bits, 8);
+  uint64_t h[8] = { 0x6a09e667f3bcc908ull, 0xbb67ae8584caa73bull, 0x3c6ef372fe94f82bull, 0xa54ff53a5f1d36f1ull,
+                    0x510e527fade682d1ull, 0x9b05688c2b3e6c1full, 0x1f83d9abfb41bd6bull, 0x5be0cd19137e2179ull };
+  sha512_compress(h, b, blocks, instructions);
+  for (int i = 0; i < 8; i++) h[i] = __builtin_bswap64(h[i]);
+  memcpy(out, h, 64);
+}
+
+void hmac_instructions(const uint8_t key[64], const uint8_t *msg, size_t n, uint8_t out[64])
+{
+  uint8_t inner[64];
+  sha512_after_pad(key, 0x36, msg, n, inner, true);
+  sha512_after_pad(key, 0x5c, inner, 64, out, true);
+}
+
+typedef void (*Hmac)(const uint8_t key[64], const uint8_t *msg, size_t n, uint8_t out[64]);
+
 // A format's tag check: the label of its MAC key, with the salt of the file after it where the format
 // puts it there, and the bytes of its smallest file before the tag.
 struct TagCheck {
@@ -97,7 +131,6 @@ const TagCheck CHECKS[] = {
   { FORMAT_520, label_520, sizeof label_520 - 1, false, 280 + 256 },
   { FORMAT_530, label_530, sizeof label_530 - 1, true, 88 + 64 },
 };
-const size_t MAX_BEFORE_TAG = 280 + 256;
 
 // What the MAC key is the HMAC of: the label, and in 5.3.0 the salt, which is at byte 8 of the file.
 size_t mac_message(const TagCheck &c, const uint8_t *file, uint8_t msg[64])
@@ -111,11 +144,11 @@ size_t mac_message(const TagCheck &c, const uint8_t *file, uint8_t msg[64])
   return n;
 }
 
-void tag_check(const TagCheck &c, const uint8_t key[64], const uint8_t *file, uint8_t tag[64])
+void tag_check(Hmac hmac_of, const TagCheck &c, const uint8_t key[64], const uint8_t *file, uint8_t tag[64])
 {
   uint8_t mackey[64], msg[64];
-  hmac(key, msg, mac_message(c, file, msg), mackey);
-  hmac(mackey, file, c.before_tag, tag);
+  hmac_of(key, msg, mac_message(c, file, msg), mackey);
+  hmac_of(mackey, file, c.before_tag, tag);
 }
 
 bool check_aes()
@@ -131,7 +164,7 @@ bool check_aes()
 }
 
 // The sizes are those of the program's formats, and the tag is what the program's Hmac512 computes.
-bool check_tag(const TagCheck &c)
+bool check_tag(Hmac hmac_of, const TagCheck &c)
 {
   const FormatInfo &f = format_info(c.format);
   if (c.before_tag != f.hdr_len + f.block_len || c.before_tag > MAX_BEFORE_TAG) return false;
@@ -140,7 +173,7 @@ bool check_tag(const TagCheck &c)
   for (size_t i = 0; i < sizeof file; i++) file[i] = (uint8_t)(i * 29 + 7);
   Hmac512(key, 64).mac(msg, mac_message(c, file, msg), mackey);
   Hmac512(mackey, 64).mac(file, c.before_tag, want);
-  tag_check(c, key, file, got);
+  tag_check(hmac_of, c, key, file, got);
   return memcmp(want, got, 64) == 0;
 }
 
@@ -148,7 +181,9 @@ bool check_tag(const TagCheck &c)
 
 int main()
 {
-  if (!check_aes() || !check_tag(CHECKS[0]) || !check_tag(CHECKS[1])) {
+  const bool instructions = sha512_instructions_available();
+  if (!check_aes() || !check_tag(hmac, CHECKS[0]) || !check_tag(hmac, CHECKS[1]) ||
+      (instructions && (!check_tag(hmac_instructions, CHECKS[0]) || !check_tag(hmac_instructions, CHECKS[1])))) {
     fprintf(stderr, "guess_cost: self-check failed\n");
     return 1;
   }
@@ -174,19 +209,23 @@ int main()
   printf("AES-256 trial (AES-NI, 8 keys interleaved): %.1f ns\n", aes_ns);
 
   const long tag_rounds = 500000;
-  for (const TagCheck &c : CHECKS) {
-    uint8_t skey[64] = { 1 }, file[MAX_BEFORE_TAG] = { 0 }, tag[64];
-    t0 = seconds();
-    for (long i = 0; i < tag_rounds; i++) {
-      skey[0] = (uint8_t)i;
-      skey[1] = (uint8_t)(i >> 8);
-      skey[2] = (uint8_t)(i >> 16);
-      tag_check(c, skey, file, tag);
-      sink += tag[0];
+  for (int ins = 0; ins < (instructions ? 2 : 1); ins++) {
+    const Hmac hmac_of = ins ? hmac_instructions : hmac;
+    for (const TagCheck &c : CHECKS) {
+      uint8_t skey[64] = { 1 }, file[MAX_BEFORE_TAG] = { 0 }, tag[64];
+      t0 = seconds();
+      for (long i = 0; i < tag_rounds; i++) {
+        skey[0] = (uint8_t)i;
+        skey[1] = (uint8_t)(i >> 8);
+        skey[2] = (uint8_t)(i >> 16);
+        tag_check(hmac_of, c, skey, file, tag);
+        sink += tag[0];
+      }
+      const double tag_ns = (seconds() - t0) / tag_rounds * 1e9;
+      printf("%s tag check, %zu-byte file (%s): %.1f ns, ratio %.0f\n", format_info(c.format).name, c.before_tag + TAG_LEN,
+             ins ? "the SHA-512 instructions" : "OpenSSL SHA-512", tag_ns, tag_ns / aes_ns);
     }
-    const double tag_ns = (seconds() - t0) / tag_rounds * 1e9;
-    printf("%s tag check, %zu-byte file (OpenSSL SHA-512): %.1f ns, ratio %.0f\n",
-           format_info(c.format).name, c.before_tag + TAG_LEN, tag_ns, tag_ns / aes_ns);
   }
+  if (!instructions) puts("the SHA-512 instructions: not timed, the build or the CPU has none");
   return 0;
 }

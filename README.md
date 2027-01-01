@@ -1,4 +1,4 @@
-# SillyDES 5.3.7
+# SillyDES 5.4.0
 
 Copyright (C) by Andy van Wezel, 1993 - 1994, 2026.
 Released under the MIT License (see [LICENSE](LICENSE)).
@@ -36,7 +36,7 @@ It runs on Linux, macOS and Windows, on x86-64 and arm64, and a file made on one
 
 The program reads and writes two file formats, and both are fully supported. Format 5.3.0 is built on AES-128, the Advanced Encryption Standard with a 128-bit key, and is what encryption writes unless you ask for the other. Format 5.2.0 is built on the Data Encryption Standard (DES), the cipher that gives the program its name. Decryption needs no choice: a file says which format it is. See section 2 for the reasoning behind both choices.
 
-Every cryptographic algorithm in SillyDES is implemented in this repository from its published standard; the program links no cryptographic library. DES follows FIPS 46-3, AES-128 FIPS 197, SHA-512 FIPS 180-4, HMAC RFC 2104, BLAKE2b RFC 7693, Argon2i and Argon2id RFC 9106, and the CRC-32 is the IEEE 802.3 polynomial used by zlib. Each implementation is checked against the test vectors of its standard by the tests (`ctest`). AES-128 is implemented twice, with the same bytes as the result: as bitsliced code that runs on every CPU, and with the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses when the CPU it runs on has them. The one piece of outside material is data: the Unicode tables behind the canonical form of a phrase (section 7), generated from the Unicode Character Database into a source file; the normalisation itself is implemented here too, from Unicode Standard Annex #15, and passes the complete conformance file of that standard. Only the composition of these pieces is SillyDES's own: the block expansion and the eight-layer DES construction of format 5.2.0, and the quarter shuffle and the seven-layer AES-128 construction of format 5.3.0, both described in section 4.
+Every cryptographic algorithm in SillyDES is implemented in this repository from its published standard; the program links no cryptographic library. DES follows FIPS 46-3, AES-128 FIPS 197, SHA-512 FIPS 180-4, HMAC RFC 2104, BLAKE2b RFC 7693, Argon2i and Argon2id RFC 9106, and the CRC-32 is the IEEE 802.3 polynomial used by zlib. Each implementation is checked against the test vectors of its standard by the tests (`ctest`). AES-128 is implemented twice, with the same bytes as the result: as bitsliced code that runs on every CPU, and with the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses when the CPU it runs on has them. So is SHA-512: as portable code, and with the SHA-512 instructions of x86-64 and arm64. The one piece of outside material is data: the Unicode tables behind the canonical form of a phrase (section 7), generated from the Unicode Character Database into a source file; the normalisation itself is implemented here too, from Unicode Standard Annex #15, and passes the complete conformance file of that standard. Only the composition of these pieces is SillyDES's own: the block expansion and the eight-layer DES construction of format 5.2.0, and the quarter shuffle and the seven-layer AES-128 construction of format 5.3.0, both described in section 4.
 
 Features:
 
@@ -52,7 +52,7 @@ Features:
 - Linux, macOS and Windows (x86-64 and arm64), the same two file formats: files made on one system open on every other.
 - Self-contained: AES-128, DES, SHA-512, HMAC, BLAKE2b, Argon2i, Argon2id and CRC-32 are implemented from their standards, with no external cryptographic library.
 - Easy to use.
-- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.5 seconds, or about 2 seconds for a file made with Argon2id. Encryption itself is slow, about 54 MB/s in format 5.3.0 and about 14 MB/s in format 5.2.0 (section 2.5).
+- Expensive to guess: every guess at a phrase costs 2 GiB of memory and about 7.5 seconds, or about 2 seconds for a file made with Argon2id. Encryption itself is slow, about 150 MB/s in format 5.3.0 and about 15 MB/s in format 5.2.0 (section 2.5).
 
 ---
 
@@ -116,9 +116,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 The program is `build\Release\sillydes.exe`. With MSYS2 (UCRT64 shell) use `cmake -S . -B build -G Ninja`, then `cmake --build build` and `ctest --test-dir build`; the program is `build/sillydes.exe`. Both are linked statically: no DLL needs to go with the program. The presets are for Unix-like shells; the commands above are what the project's tests on Windows run. On Linux, the preset `mingw-x86_64` compiles and links the Windows program with MinGW-w64 (`g++-mingw-w64-x86-64`) without running it.
 
-*AES instructions*
+*AES and SHA-512 instructions, threads*
 
 On every system the build holds two implementations of AES-128: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DSILLYDES_HW_AES=OFF` to the configure command to build the bitsliced code only.
+
+SHA-512 makes the keys, the whitening, the tweaks and the tag, and has two implementations as well: portable code for every CPU, and code with the SHA-512 instructions that newer CPUs have (on x86-64 Intel's Arrow Lake and Lunar Lake, for example, and no Mac with an Intel CPU; on arm64 Apple silicon and many server CPUs). The program asks the CPU when it runs and uses the portable code where the instructions are not there. To build the code for x86-64 takes GCC 14, Clang 17 or a Visual Studio that has the intrinsics; with an older compiler, and with MinGW, the build has the portable SHA-512 only. `-DSILLYDES_SHA512=OFF` leaves the code for the instructions out.
+
+For a file of 256 KiB or more the program computes the tweaks (section 4) on more threads, ahead of the encryption or decryption: up to three in format 5.3.0 and one in format 5.2.0, at least one fewer than the CPUs it may use; on one CPU it runs alone. The files are the same whatever runs.
 
 **Systems and tests.** Every push is built and tested on all of these systems by the [build workflow](.github/workflows/build.yml), on GitHub's own runners: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files of both formats made on every system open on every other. A runner is a server image, not your computer, so what depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. [TESTING.md](TESTING.md) says what is tested and what is not.
 
@@ -227,11 +231,11 @@ What you get, with a key file of random keys, in either format:
 
 - **A 512-bit key.** The best approach known is to try every key: about 2^512 guesses, or about 2^256 steps on a quantum computer (Grover's algorithm). For AES-256 the figures are 2^256 and 2^128.
 - **Authentication.** A file that was changed, damaged or opened with the wrong key is refused before anything is decrypted.
-- **Expensive guessing.** One guess at a key file takes about 94 times as long as a guess at an AES-256 key in format 5.3.0 and about 120 times as long in format 5.2.0; one guess at a phrase takes 2 GiB of memory and about 7.5 seconds, or about 2 seconds when the file was made with Argon2id (section 2.5).
+- **Expensive guessing.** One guess at a key file takes about 25 times as long as a guess at an AES-256 key in format 5.3.0 and about 30 times as long in format 5.2.0; one guess at a phrase takes 2 GiB of memory and about 7.5 seconds, or about 2 seconds when the file was made with Argon2id (section 2.5).
 
 What you pay:
 
-- **Speed.** About 54 MB/s in format 5.3.0, 33 to 170 times slower than AES-256 on the same computer, and about 14 MB/s in format 5.2.0, 100 to 700 times slower.
+- **Speed.** About 150 MB/s in format 5.3.0 and 110 MB/s on one core, where AES-256 is 16 to 84 times faster on the same computer, and about 15 MB/s in format 5.2.0, where it is 120 to 620 times faster.
 - **Review.** SillyDES is a hobby project, and nobody else has reviewed either construction. The figures above are those of the best attacks known: no attack on either format is known that does better than trying every key. How far they are proven is in [ANALYSIS.md](ANALYSIS.md), sections 5.9 to 5.11: for format 5.3.0 the proofs reach the full key length for authentication but not for secrecy, and format 5.2.0 rests on cost estimates.
 
 If you need a standard, reviewed cipher, use AES-256. Its 2^128 against a quantum computer is already beyond any foreseeable machine. Format 5.3.0 has AES-128 in its layers, and that does not make it AES: the standard cipher is one step of it, and the construction around that step is SillyDES's own. [ANALYSIS.md](ANALYSIS.md), section 10.4, puts the attacks on AES-256-GCM beside those on format 5.3.0, each with its work, data and memory.
@@ -283,21 +287,24 @@ The two parts cover each other: the tweak keeps the layers from ever seeing two 
 
 | | Cost | Who pays |
 |---|---|---|
-| Encrypting and decrypting | about 54 MB/s in format 5.3.0 and about 14 MB/s in format 5.2.0; AES has its own instructions in modern CPUs, DES has none | you. An attacker never runs the cipher, because a guess is checked on the tag |
-| One guess at a key file | the tag check of the smallest file: about 1.2 microseconds in format 5.3.0, 94 times an AES-256 guess, and about 1.5 microseconds in format 5.2.0, about 120 times (section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md) | the attacker, a little: about 7 bits on top of the 512 (6.6 in format 5.3.0) |
+| Encrypting and decrypting | about 150 MB/s in format 5.3.0 and about 15 MB/s in format 5.2.0; AES has its own instructions in modern CPUs, DES has none | you. An attacker never runs the cipher, because a guess is checked on the tag |
+| One guess at a key file | the tag check of the smallest file: on a CPU with SHA-512 instructions about 0.31 microseconds in format 5.3.0, 25 times an AES-256 guess, and about 0.38 microseconds in format 5.2.0, 30 times (section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md) | the attacker, a little: about 5 bits on top of the 512 (4.6 in format 5.3.0) |
 | One guess at a phrase | Argon2 with 2 GiB of memory, for every guess: about 7.5 seconds with Argon2i, which is the default, and about 2 seconds with Argon2id | the attacker, a lot. It is what protects a phrase, which holds far fewer bits than a key file (section 7) |
 
-Measured on an Intel Core Ultra 7 265 under Linux, on one core, with program 5.3.0 as the `ci` preset builds it:
+Measured on an Intel Core Ultra 7 265 (20 cores, with AES and SHA-512 instructions) under Linux with program 5.4.0, built with GCC 14 as the Linux release is. On one core the program starts no threads; on all cores threads compute the tweaks ahead:
 
 | | Format 5.3.0 | Format 5.2.0 |
 |---|---|---|
-| 1 MiB with a key file, each way | 0.03 s | 0.08 s |
-| 16 MiB with a key file, each way | 0.31 s, about 54 MB/s (0.90 s with the bitsliced AES code, `-DSILLYDES_HW_AES=OFF`) | 1.19 s, about 14 MB/s |
+| 1 MiB with a key file, each way | 0.01 s | 0.08 s |
+| 16 MiB with a key file, each way, all cores | 0.11 s, about 150 MB/s | 1.10 s, about 15 MB/s |
+| The same on one core | 0.15 s, about 110 MB/s | 1.13 s, about 14.8 MB/s |
+| The same with the portable SHA-512 (`-DSILLYDES_SHA512=OFF`), as on a CPU without the instructions, all cores and one core | 0.14 s and 0.25 s | 1.12 s and 1.24 s |
+| The same with the bitsliced AES code (`-DSILLYDES_HW_AES=OFF`), all cores | 0.71 s to encrypt, 0.83 s to decrypt | no AES |
 | A phrase, default (Argon2i, 2 GiB, 6 passes, 4 lanes) | adds about 7.5 s | the same |
 | A phrase with `argon2id` (2 GiB, 1 pass, 4 lanes) | adds about 1.8 s | the same |
 | Peak memory with a phrase | 2.0 GiB | 2.0 GiB |
 | File for a message of 1 byte | 216 bytes = 88 header + 64 block + 64 tag | 600 bytes = 280 + 256 + 64 |
-| One key guess (the tag check of the smallest file) against an AES-256 trial of 12.6 ns | 1.18 µs, 94 times | 1.48 µs, about 120 times |
+| One key guess (the tag check of the smallest file) against an AES-256 trial of 12.5 ns, on a CPU with SHA-512 instructions | 0.31 µs, 25 times | 0.38 µs, 30 times |
 
 The program flushes the output to the disk before the run ends. That is not in these times and depends on the drive: on this machine, with ext4 on an NVMe drive, it adds about 10 ms to a run of 1 MiB and about 16 ms to one of 16 MiB.
 
@@ -595,7 +602,7 @@ Against a quantum computer the effective strength of a phrase halves (Grover's a
 
 ## 8. Intramural security
 
-This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. SillyDES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. The DES layers are bitsliced, and the AES-128 layers run on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so their running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see the remark in [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 8.
+This kind of security is not trivial because, for example, original files won't be destroyed. If you work on a computer connected to a LAN or WAN, it's also possible for someone else to peek at your computer. SillyDES keeps your data in a single buffer that is encrypted or decrypted in place and wiped after writing, and erases keys and the phrase from memory when it is done with them, also when it stops with an error. It reads the phrase and the key file without stdio, so no library buffer keeps a copy. It asks the system to keep the keys, the text of the key file, the phrase and the working variables of the cipher in RAM, the tweaks that threads compute ahead for a large file and the stacks of those threads included, and the 2 GiB of the phrase derivation as well when the system allows it. Your data is not locked, because it can be as large as the file, and without enough locked memory the system can still swap any of this to disk; encrypted swap is the remedy, and hibernation (suspend to disk) writes all of RAM to disk whatever a program locked, so do not hibernate while you work with secrets, or encrypt the disk. The DES layers are bitsliced, and the AES-128 layers run on the AES instructions of the CPU or, where the CPU has none, as bitsliced code, so their running time and memory access pattern do not depend on the key or the data; the Argon2id phrase derivation reads memory at data-dependent addresses after its first half pass, which Argon2i, the default, does not; see the remark in [ANALYSIS-COMMON.md](ANALYSIS-COMMON.md), section 8.
 
 What the program does about crash dumps and other processes differs per system. All of it is best effort: a failing call is ignored and the program carries on, and none of it is a boundary against an administrator or root, who can read any process.
 

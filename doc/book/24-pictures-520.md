@@ -594,6 +594,6 @@ per file, before the first block
   HMAC pad states     2   (inner and outer, reused by all 40 calls)
 ```
 
-One bar cell is roughly eight operations. The DES calls dominate, which is where the measured throughput of about 14 MB/s comes from.
+One bar cell is roughly eight operations. The DES calls dominate, which is where the measured throughput of about 15 MB/s comes from.
 
 For why the layers are arranged like this and how far the mixing carries, read @ch:des-core; for what the whitening and tweak buy, [@sec:ac-3; @sec:ac-9]. For the functions behind each box, `encrypt_block`, `tweak`, `cbc_encrypt` and the `SillyDesCipher` constructor, read @sec:st-5 and `src/sillydes_cipher.cpp`.

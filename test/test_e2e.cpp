@@ -36,6 +36,7 @@
 #include "platform.h"
 #include "sha512.h"
 #include "sillyaes_cipher.h"
+#include "sillydes_cipher.h"
 #include "test_os.h"
 #include "version.h"
 
@@ -288,9 +289,10 @@ void golden_files(const std::string &phrase, const std::string &utf8_phrase)
 void round_trips()
 {
   // In the format that is written when nothing asks, and in the other one by its word; the sizes are
-  // around the block of each format.
+  // around the block of each format, and from 300000 bytes on threads compute the tweaks ahead where the
+  // machine has more than one CPU (16 chunks of 16 KiB and more).
   for (const char *word : { "", "des" })
-    for (size_t size : { 0, 1, 63, 64, 65, 255, 256, 257, 1000, 5000 }) {
+    for (size_t size : { 0, 1, 63, 64, 65, 255, 256, 257, 1000, 5000, 300000, 1048593 }) {
       const std::string what = str((int)size) + " bytes" + (*word ? std::string(" with the word ") + word : std::string());
       std::string data = random_bytes(size);
       put(T("in.bin"), data);
@@ -625,7 +627,7 @@ void formats()
   // The usage text names the release, every word and every variable.
   r = sd({});
   need(r.code == 3, "the usage text came with exit code " + str(r.code));
-  for (const char *word : { "SillyDES 5.3.7", "Usage:", "[aes|des]", "[argon2i|argon2id]", "[requirelock]", "[allowweak]", "SILLYDES_DES=1", "SILLYDES_ARGON2I=1",
+  for (const char *word : { "SillyDES 5.4.0", "Usage:", "[aes|des]", "[argon2i|argon2id]", "[requirelock]", "[allowweak]", "SILLYDES_DES=1", "SILLYDES_ARGON2I=1",
                             "SILLYDES_ARGON2ID=1", "SILLYDES_ALLOW_WEAK=1", "5.2.0", "or the variable: aes." })
     need(r.out.find(word) != std::string::npos, std::string("the usage text does not have ") + word + ": " + r.out);
   passed("the usage text names the release, the words, the variables and the format that is written when nothing asks");
@@ -1418,6 +1420,44 @@ void residue_with(const Scanner &sc, const std::string &nfc, const std::string &
   }
   passed("no key or plaintext left in memory, also after an error, in both formats");
 
+  // A file of 1 MiB in each format, whose tweaks threads compute ahead where the machine has more than one
+  // CPU: the tweaks of blocks at its start, in its middle and at its end, which a thread computes there, on
+  // its stack and in the ring of chunks.
+  {
+    std::string big;
+    while (big.size() < (1u << 20)) big += rin;
+    put(T("big.txt"), big);
+    KeyInput keys;
+    core("reading sample.key", [&] { readkeyfile(R("sample.key"), keys.key); });
+    for (const Shape &f : { DES_SHAPE, AES_SHAPE }) {
+      const std::string in_format = std::string(" of 1 MiB (") + f.name + ")";
+      need(hits(kmarks, exe, with(act("e", T("big.txt"), T("big.bin"), R("sample.key")), f.word)) == 0, "key or plaintext left in memory after the encryption" + in_format);
+      const std::string sealed = get(T("big.bin"));
+      need(sealed.size() > f.hdr + f.block + 64, "a container without a block" + in_format);
+      const uint8_t *d = (const uint8_t *)sealed.data(), *salt = d + 8;
+      const KdfParams kdf = { d[4], d[5], d[6], d[7] };
+      const uint64_t blocks = (sealed.size() - f.hdr - 64) / f.block;
+      std::vector<std::string> marks = { mask(&keys.key[0][0], 16), mask(PT) };
+      core("the tweaks" + in_format, [&] {
+        uint8_t t[256];
+        for (uint64_t at : { (uint64_t)0, (uint64_t)1, blocks / 2, blocks - 1 }) {
+          if (f.block == 64) {
+            const KeyMaterial530 km = derive_keys_530(keys, salt, kdf);
+            SillyAesCipher(km.aeskey, km.maskkey).tweak(at, t);
+          } else {
+            const KeyMaterial km = derive_keys(keys, salt, kdf);
+            SillyDesCipher(km.key, salt).tweak(at, t);
+          }
+          marks.push_back(mask(t, 32));
+          marks.push_back(mask(t + f.block - 32, 32));
+        }
+      });
+      need(hits(joined(marks), exe, act("d", T("big.bin"), T("big.out"), R("sample.key"))) == 0, "a key or a tweak left in memory after the decryption" + in_format);
+      need(get(T("big.out")) == big, "residue test round trip" + in_format);
+    }
+  }
+  passed("no key, plaintext or tweak of a file of 1 MiB left in memory, in both formats");
+
   // What format 5.3.0 derives for one container, when that container is opened with its key file and
   // when its tag is wrong (the keys are derived before the tag is looked at).
   {
@@ -1517,7 +1557,7 @@ void residue(const std::string &nfc, const std::string &other)
 //
 // Every OS makes files with its own build of the program, and every OS opens the files of all of them,
 // which is what "interchange" means. Most files are in the format that is written when nothing asks,
-// 5.3.0; three are made with the word des, so that format 5.2.0 travels too. The CI job uploads what
+// 5.3.0; four are made with the word des, so that format 5.2.0 travels too. The CI job uploads what
 // --interop-make wrote and runs --interop-check with everything. The text has every byte value and all
 // three line endings, so that nothing along the way may touch it.
 
@@ -1526,6 +1566,20 @@ std::string interop_plain()
   std::string s;
   for (int i = 0; i < 70001; i++) s += (char)((i * 7 + i / 256) & 0xFF);
   return s + "\r\nline\rline\n";
+}
+
+// The text of the cases whose name ends in -1mib: 1 MiB and more, so that threads compute the tweaks ahead
+// where the machine has more than one CPU.
+std::string interop_plain_1mib()
+{
+  std::string s;
+  while (s.size() < (1u << 20)) s += interop_plain();
+  return s.substr(0, (1u << 20) + 17);
+}
+
+bool interop_large(const char *name)
+{
+  return strstr(name, "-1mib") != nullptr;
 }
 
 enum InteropKey { KEY_FILE, ASCII_PHRASE, NFC_PHRASE };
@@ -1541,6 +1595,7 @@ struct InteropCase {
 const char *const interop_default_kdf = "binary-ascii-phrase";
 const InteropCase interop_cases[] = {
   { "binary-keyfile", false, KEY_FILE, false, false },
+  { "binary-keyfile-1mib", false, KEY_FILE, false, false },
   { "armored-keyfile", true, KEY_FILE, false, false },
   { "binary-ascii-phrase", false, ASCII_PHRASE, false, false },
   { "armored-ascii-phrase", true, ASCII_PHRASE, false, false },
@@ -1548,6 +1603,7 @@ const InteropCase interop_cases[] = {
   { "armored-nfc-phrase", true, NFC_PHRASE, false, false },
   { "armored-other-phrase", true, NFC_PHRASE, false, false },  // made with the same text typed another way, read with the NFC form
   { "des-binary-keyfile", false, KEY_FILE, false, true },
+  { "des-binary-keyfile-1mib", false, KEY_FILE, false, true },
   { "des-armored-keyfile", true, KEY_FILE, false, true },
   { "des-armored-nfc-phrase", true, NFC_PHRASE, false, true },
   { "ps51-keyfile", false, KEY_FILE, true, false },              // the key file written by Windows PowerShell 5.1 with >: UTF-16
@@ -1570,13 +1626,14 @@ void interop_make(const std::string &dir, const std::string &label)
   need(!tmp.empty(), "cannot make a temporary directory");
   const std::string plain = interop_plain();
   put(T("plain.bin"), plain);
+  put(T("plain-1mib.bin"), interop_plain_1mib());
   auto out_of = [&](const InteropCase &c) { return dir + "/" + label + "." + c.name + ".sdes"; };
   auto made = [&](const InteropCase &c, long long ms) { printf("ok: %s %s (%lld ms)\n", label.c_str(), c.name, ms); };
   for (const InteropCase &c : interop_cases) {
     if (c.shell) continue;
     const std::string phrase = c.key == ASCII_PHRASE ? interop_ascii_phrase : strcmp(c.name, "armored-other-phrase") == 0 ? other_phrase() : nfc_phrase();
     auto t0 = std::chrono::steady_clock::now();
-    std::vector<std::string> args = act(c.armored ? "em" : "e", T("plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase");
+    std::vector<std::string> args = act(c.armored ? "em" : "e", T(interop_large(c.name) ? "plain-1mib.bin" : "plain.bin"), out_of(c), c.key == KEY_FILE ? R("sample.key") : "phrase");
     if (c.key != KEY_FILE && strcmp(c.name, interop_default_kdf) != 0) args.push_back("argon2id");
     if (c.des) args.push_back("des");
     sd_ok(args, label + " " + c.name, with_stdin(c.key == KEY_FILE ? std::string() : phrase + "\n"));
@@ -1639,7 +1696,7 @@ void interop_check(const std::string &dir, const std::string &labels)
 {
   tmp = make_temp_dir();
   need(!tmp.empty(), "cannot make a temporary directory");
-  const std::string plain = interop_plain();
+  const std::string plain = interop_plain(), plain_1mib = interop_plain_1mib();
   std::vector<std::string> names;
   need(list_dir(dir, names), "cannot read the directory " + dir);
   std::set<std::string> seen;
@@ -1674,7 +1731,7 @@ void interop_check(const std::string &dir, const std::string &labels)
     RunResult r = sd(act(found->armored ? "dm" : "d", dir + "/" + file, T("out.bin"), found->key == KEY_FILE ? R("sample.key") : "phrase"),
                      with_stdin(found->key == KEY_FILE ? std::string() : phrase + "\n"));
     std::string got;
-    if (r.code == 0 && slurp(T("out.bin"), got) && got == plain) printf("ok: %s (%lld ms)\n", file.c_str(), milliseconds_since(t0));
+    if (r.code == 0 && slurp(T("out.bin"), got) && got == (interop_large(found->name) ? plain_1mib : plain)) printf("ok: %s (%lld ms)\n", file.c_str(), milliseconds_since(t0));
     else {
       printf("FAIL: %s (exit code %d, %zu bytes): %s\n", file.c_str(), r.code, got.size(), r.err.c_str());
       failures++;

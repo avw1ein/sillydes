@@ -1,4 +1,4 @@
-# Mathematical analysis of SillyDES 5.3.7: what holds for both formats
+# Mathematical analysis of SillyDES 5.4.0: what holds for both formats
 
 SillyDES reads and writes two file formats. Format 5.3.0 has a core of AES-128 layers and is what encryption writes unless format 5.2.0, with a core of DES layers, is asked for. The two formats share the scheme around the core: CBC with a per-block XEX tweak, a random salt and IV, whitening, tweak and tag from HMAC-SHA-512, and Argon2 for a phrase. This document holds the part of the analysis that does not depend on the core. [ANALYSIS.md](ANALYSIS.md) analyses format 5.3.0 and the AES core, [ANALYSIS-5.2.0.md](ANALYSIS-5.2.0.md) format 5.2.0 and the DES core. Those two documents have the same chapters under the same numbers, so "section 6.2 of the format's document" names the same subject in both; a section number without a document is a section of this document. Section 11 lists the literature that the three documents cite. Everything refers to the current code in [src/](src/). Items marked **(measured)** were checked against the built binary (section 14 of the format's document). Classical and quantum attackers are treated side by side: each attack is costed classically first and then in the quantum models of section 2. An attack is costed in three things, work, data and memory, and only the first of them is a number of operations (section 2.1). Claims about key-search cost are heuristic arguments about a custom construction that nobody has reviewed.
 
@@ -80,12 +80,12 @@ Three settings are used throughout:
 
 | What the core does | In a year | Whose core |
 |---|---|---|
-| AES-256 key trials, 12.6 ns each | $2^{51.2}$ | the attacker's, and he may have any number of them |
-| Guesses at a key file of format 5.3.0, 1.18 µs each | $2^{44.6}$ | the attacker's |
-| Guesses at a key file of format 5.2.0, 1.48 µs each | $2^{44.3}$ | the attacker's |
+| AES-256 key trials, 12.5 ns each | $2^{51.2}$ | the attacker's, and he may have any number of them |
+| Guesses at a key file of format 5.3.0, 0.31 µs each | $2^{46.5}$ | the attacker's |
+| Guesses at a key file of format 5.2.0, 0.38 µs each | $2^{46.2}$ | the attacker's |
 | Blocks through the core of format 5.3.0 alone, 0.25 µs each | $2^{46.8}$, which is $2^{52.8}$ bytes | the key holder's, and it is the only one |
-| Blocks of a file of format 5.3.0, 16 MiB in 0.31 s | $2^{44.6}$ | the key holder's |
-| Blocks of a file of format 5.2.0, 16 MiB in 1.22 s | $2^{40.6}$ | the key holder's |
+| Blocks of a file of format 5.3.0, 16 MiB in 0.15 s | $2^{45.6}$; $2^{46.1}$ with the threads that compute the tweaks ahead, 16 MiB in 0.11 s | the key holder's |
+| Blocks of a file of format 5.2.0, 16 MiB in 1.13 s | $2^{40.7}$ | the key holder's |
 
 A core makes texts about as fast as it tries keys. What differs is whose core it is: the attacker multiplies the first three rows by the machines he has, and nobody multiplies the last three. The $2^{45}$ chosen blocks that the cheapest attack found on the bare core of format 5.2.0 needs are 8 PiB and about 20 years of the program on one core of the key holder's machine. $2^{64}$ blocks through the core of format 5.3.0 are 1 ZiB and $2^{17.2}$ such years.
 

@@ -8,7 +8,7 @@
 //
 // Classes: differences of a MAC at its first byte and at its last (the compare and a whole unseal in
 // either format), digits against non-digits (the hex decoder), fixed against random data (DES,
-// AES-128, the core of format 5.3.0, HMAC), a zero key against a random one (the key schedules and the
+// AES-128, the core of format 5.3.0, the compression of SHA-512, HMAC), a zero key against a random one (the key schedules and the
 // key derivation of format 5.3.0), a line of ASCII against one of other scripts and against one that
 // grows the most when it is normalised (the canonical form of a phrase, the UTF-8 of a console
 // line). The program exits 1 if some test has |t| above 10 in
@@ -239,6 +239,20 @@ int main(int argc, char **argv)
         const KeyMaterial530 km = derive_keys_530(in, salt, KEYFILE_KDF);
         sink = km.lenmask;
       }
+    }, 2000 * scale);
+  }
+
+  // The compression of SHA-512 on eight blocks: a zero state and zero blocks, or random ones. The portable code,
+  // and the code with the SHA-512 instructions where the build and the CPU have it.
+  for (int ins = 0; ins < (sha512_instructions_available() ? 2 : 1); ins++) {
+    const bool instructions = ins == 1;
+    uint8_t zero[8 * 128 + 64] = {}, rnd[sizeof zero], input[sizeof zero];
+    random_bytes(rnd, sizeof rnd);
+    check(instructions ? "sha512_compress instructions, zero or random input" : "sha512_compress portable, zero or random input", [&](int cls) { memcpy(input, cls ? rnd : zero, sizeof input); }, [&] {
+      uint64_t h[8];
+      memcpy(h, input + 8 * 128, sizeof h);
+      for (int i = 0; i < (instructions ? 40 : 5); i++) sha512_compress(h, input, 8, instructions);
+      sink = h[0];
     }, 2000 * scale);
   }
 

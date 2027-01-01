@@ -25,6 +25,8 @@ The table gives the decisions, one topic to a row.
 | Phrase | One canonical form, part of the file format (@sec:st-7-1). Anything that changes the bytes of a phrase is a format change |
 | File formats | 5.2.0 and 5.3.0, each byte-identical on every system. `test/format-5.2.0/*`, `test/format-5.3.0/*` and `hello.sdes` must decrypt everywhere |
 | AES-128 | One portable implementation, bitsliced and constant-time, on every system and CPU. Next to it the AES instructions of the CPU, in a build that has the code for them (`SILLYDES_HW_AES`, ON by default) and on a CPU that has them: AES-NI on x86-64 and the ARMv8 Cryptography Extensions on arm64, on Linux, macOS and Windows. Which one runs is decided when the program runs, at every `Aes128::setkey`; both give the same bytes, so a file does not depend on it |
+| SHA-512 | One portable implementation on every architecture. Next to it, in a build that has it (`SILLYDES_SHA512`, ON by default), the code with the SHA-512 instructions: on x86-64 (Linux, and Windows with MSVC) and on arm64 (Linux, macOS and Windows), used where `cpu_has_sha512` says that the CPU has them. The choice is made once, at the first compression; both give the same state, so a file does not depend on it |
+| Threads | The main thread runs the program. For a file of 256 KiB or more, up to three more threads in format 5.3.0 and one in format 5.2.0 compute the tweaks of the cipher ahead of the chain: at least one fewer than the CPUs that the process may use, none on one CPU. The bytes of a file do not depend on them, and if the system gives fewer threads, or none, the main thread computes the rest (@sec:st-5-3) |
 | Where it is verified | Everything that is not Linux runs only on GitHub's runners, real Windows and macOS (@ch:testing); nothing counts until a runner has produced it |
 | KDF side channel | Argon2i, what a phrase goes through when nothing asks, addresses its memory independently of the phrase. Argon2id (`argon2id`) takes about a quarter of the time, and its data-dependent addressing is documented (@sec:ac-8) |
 
@@ -40,6 +42,10 @@ The platform layer is `src/platform.h` with `platform_posix.cpp` and `platform_w
 | `same_file` | `st_dev` and `st_ino` | the same | `GetFileInformationByHandle` (volume serial and file index); `st_ino` is 0 on Windows |
 | `readable_by_others` | `stat`: a regular file with the read bit of the group or of others | as on Linux | false: the access control list is not examined |
 | `cpu_has_aes` | x86-64: CPUID leaf 1, ECX bit 25 (`__get_cpuid`). arm64: the kernel's word, bit 3 of `getauxval(AT_HWCAP)` | x86-64: the same. arm64: `sysctlbyname("hw.optional.arm.FEAT_AES")`; a system that does not know the name counts as having the instructions, which every arm64 Mac has | x86-64: `__cpuid` with MSVC, `__get_cpuid` with MinGW. arm64: `IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE)` |
+| `cpu_has_sha512` | x86-64: the same CPU and system support for the 256-bit registers as AVX2, and CPUID leaf 7, subleaf 1, EAX bit 0. arm64: `HWCAP` bit 21 | arm64: `sysctl hw.optional.arm.FEAT_SHA512`, or `hw.optional.armv8_2_sha512` where the system does not know that name | x86-64: `IsProcessorFeaturePresent(40)` (AVX2) and the same CPUID bit (`__cpuidex`). arm64: `IsProcessorFeaturePresent(65)`, `PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE`; a Windows that does not know it answers no |
+| `usable_cpus` | the CPUs of `sched_getaffinity` | `sysconf(_SC_NPROCESSORS_ONLN)` | the bits of `GetProcessAffinityMask` |
+| `start_thread`, `join_thread` | `pthread_create` on a stack of 256 KiB that the layer maps itself, with a guard page below it, `MADV_DONTDUMP` and `mlock` best effort (glibc keeps the stacks of ended threads for the next ones); the thread switches on DIT (arm64), runs, and wipes its stack below its first frame before it ends; `join_thread` joins it and unmaps the stack | as on Linux, without `MADV_DONTDUMP` | `CreateThread` with 1 MiB reserved, suspended until it has the access list of the main thread; the thread switches on DIT (arm64), locks a window of its stack (`lock_stack`), runs, and wipes the window (`scrub_stack`) before it ends; `join_thread` waits for it and closes the handle |
+| `pause_cpu`, `yield_thread`, `nap_thread` | `pause` (x86-64) or `yield` (arm64); `sched_yield`; `nanosleep` of 50 µs | as on Linux | `_mm_pause` or `__yield`; `SwitchToThread`; `Sleep(1)` |
 | `available_memory` | `MemAvailable`, and the `RLIMIT_AS` and `RLIMIT_DATA` limits | free, inactive and purgeable pages from `host_statistics64` (an estimate), and the limits | the smaller of free physical memory, the free commit limit and the memory limit of the job object the process is in |
 | `harden_process` | `RLIMIT_CORE` 0, `PR_SET_DUMPABLE` 0, DIT on arm64 | `RLIMIT_CORE` 0, `PT_DENY_ATTACH`, DIT on arm64; the binary is signed with the hardened runtime | restrictive access list on the own process, four mitigation policies, no crash dialog, DIT on arm64 by trying the instruction (@sec:st-12) |
 | Secret memory | `mmap`, `mlock`, `MADV_DONTDUMP` | `mmap`, `mlock` (no `MADV_DONTDUMP`; core dumps being off covers it) | `VirtualAlloc`, `VirtualLock` after raising the working set, `WerRegisterExcludedMemoryBlock` |
@@ -67,7 +73,7 @@ which every x86-64 CPU has, and nothing else besides. The flags, from `CMakeList
 | File | GCC and Clang (Linux, MinGW) | Apple clang | MSVC |
 |---|---|---|---|
 | `aes_x86.cpp` | `-maes` | `-Xarch_x86_64 -maes`, so that in a universal build only the x86-64 half gets it | none: the intrinsics need no flag |
-| `aes_arm.cpp` | `-march=armv8-a+aes`, or `-march=armv8-a+crypto` for a compiler with which the AES intrinsics do not compile under the first. The build finds out by compiling them: GCC before 12 takes `+aes` as a flag and has the AES intrinsics of `arm_neon.h` under `+crypto`, and GCC 11 is the compiler of the Linux arm64 release build | none: the instructions are in its baseline for arm64 | none: the instructions are in its baseline for arm64 |
+| `aes_arm.cpp` | `-march=armv8-a+aes`, or `-march=armv8-a+crypto` for a compiler with which the AES intrinsics do not compile under the first. The build finds out by compiling them: GCC before 12 takes `+aes` as a flag and has the AES intrinsics of `arm_neon.h` under `+crypto` | none: the instructions are in its baseline for arm64 | none: the instructions are in its baseline for arm64 |
 
 CMake asks the compiler which architecture it targets (`__x86_64__` or `_M_X64`, `__aarch64__` or `_M_ARM64`)
 and not `CMAKE_SYSTEM_PROCESSOR`, which names the machine of the build. A universal macOS build compiles
@@ -77,6 +83,27 @@ the CPU has the instructions. Every runner has them, so the job `portable-aes` b
 `-DSILLYDES_HW_AES=OFF` to run the whole suite on the portable code, and the unit tests run the portable
 code next to the instructions in every build (@sec:te-1). The Windows arm64 code
 can only be run on its runner.
+
+**The SHA-512 instructions.** `sha512_compress` in `sha512.cpp` is the compression function on whole blocks, and
+everything that hashes with SHA-512 goes through it. It has the portable code, and with the option
+`SILLYDES_SHA512` the code of `sha512_x86.cpp` (VSHA512RNDS2, VSHA512MSG1, VSHA512MSG2, on the 256-bit registers)
+or `sha512_arm.cpp` (SHA512H, SHA512H2, SHA512SU0, SHA512SU1). Both files follow the rule of the AES files: a flag
+of their own, and no header of the program with inline functions. `ct_branches` fails on Linux when the program
+holds one of the instructions outside these functions, or none at all in a build that has the code.
+
+| File | GCC and Clang (Linux) | Apple clang | MSVC |
+|---|---|---|---|
+| `sha512_x86.cpp` | `-mavx2 -msha512` (GCC 14, Clang 17) | not in the build: no Mac with an Intel CPU has the instructions | none: the intrinsics need no flag |
+| `sha512_arm.cpp` | `-march=armv8.2-a+sha3`, the group in which the compilers have the SHA-512 instructions | `-Xarch_arm64 -march=armv8.2-a+sha3` | none: the intrinsics need no flag |
+
+A MinGW build has the portable SHA-512 only: GCC for Windows does not align the stack for the 256-bit registers.
+
+**Threads.** The threads that compute tweaks ahead (@sec:st-5-3) are made by the platform layer (`start_thread`), so
+that each has a stack that is locked best effort, excluded from dumps where the system allows it, and wiped by the
+thread itself before it ends. The thread sets DIT on arm64 (the bit belongs to the thread), and on Windows it gets
+the access list of the main thread before it runs. The build with `SILLYDES_TSAN` runs the tests, the end-to-end
+test among them, under ThreadSanitizer; on Ubuntu 24.04 ThreadSanitizer needs `vm.mmap_rnd_bits` at 28, which the
+job `tsan` of `build.yml` sets.
 
 **Windows.**
 - Link `bcrypt` and `advapi32` (and `psapi` for the tests that read the working set); `_WIN32_WINNT` is
@@ -102,8 +129,7 @@ can only be run on its runner.
   mode and its copy in the registry (`CP 4020`) said "absent" on the runner's virtual machine while the CPU has
   it, so `enable_dit` in `platform_win32.cpp` tries `msr dit, #1` (`__emit`, MSVC arm64 only) under SEH and
   ignores an illegal-instruction exception. The bit is read back in `check_hardening` (`_ReadStatusReg`).
-  Measured on `windows-11-arm`: set, and still set after sleeps and with every core busy; a new thread starts
-  with it clear, which does not matter in a program with one thread.
+  Measured on `windows-11-arm`: set, and still set after sleeps and with every core busy; a new thread starts with it clear, so `start_thread` sets it for every thread.
 - Windows PowerShell 5.1 and `cmd.exe` change a piped phrase before the program sees it
   ([@sec:rd-7; @sec:te-4]).
 
@@ -121,7 +147,7 @@ can only be run on its runner.
 
 **Linux.** The GNU property note carries the BTI marker only if every input has it, and a CPU with BTI stops a
 program with the marker at the first indirect branch into code without landing pads. So arm64 never links with
-`-z force-bti`: a static build over a C library built without BTI (Ubuntu 22.04 and 24.04) has no marker.
+`-z force-bti`: a static build over a C library built without BTI (Ubuntu 24.04, the release runners) has no marker.
 `cmake/harden.cmake` links a small probe program as the program is linked (static or not) and sets
 `SILLYDES_BTI` to whether it gets the marker; the hardening check requires the marker exactly when
 `SILLYDES_BTI` is ON, and `bti` and `paciasp` in the code always.
@@ -129,7 +155,7 @@ program with the marker at the first indirect branch into code without landing p
 Release binaries
 are static PIEs (`-DSILLYDES_STATIC=ON`, linked with `-static-pie`): the C and C++ libraries are in the file, so the
 program runs on any 64-bit Linux whatever its C library, and there is no loader, no lazy binding and no
-library search at run time. They are built on Ubuntu 22.04, whose glibc is the one they carry.
+library search at run time. They are built on Ubuntu 24.04 with GCC 14, and carry the glibc of that system, 2.39.
 
 Details:
 CMake puts `-pie` after the link options, and `-pie` after `-static-pie` makes a dynamic executable, so the
@@ -176,7 +202,8 @@ finding). A change near `scrub_stack` is followed by the residue test, several t
 | The round keys of a layer: bit masks (portable code), or the round keys of the cipher and of its inverse (AES instructions) | `Aes128` | `~Aes128`, all three arrays, also the ones that are not in use; `setkey` wipes them before it sets a key, and wipes the expanded key it worked from |
 | The eight whitening blocks | `SillyAesCipher::white_` | `~SillyAesCipher` |
 | The HMAC states keyed with K, with the mask key and with the MAC key | `Hmac512`, two `Sha512` each | `~Sha512` |
-| The tweak of a block; the bit planes and temporaries of a layer | locals of `cbc_encrypt`, `cbc_decrypt` and `Aes128::layer` | `wipe` before the function returns |
+| The tweak of a block; the bit planes and temporaries of a layer | locals of `tweaked_cbc` and `Aes128::layer` | `wipe` before the function returns |
+| The tweaks that threads compute ahead for a file of 256 KiB or more; what such a thread leaves on its stack | the ring of `tweaked_cbc`, in locked memory; the stack of the thread | `locked_free`; the thread, before it ends (@sec:st-11-3) |
 | The padding that `unpad64` removes | the data buffer | `wipe` in `unpad64` |
 
 `test_primitives` checks what the destructors of `Aes128`, `SillyAesCipher` and `KeyMaterial530` leave: two
@@ -190,7 +217,7 @@ can be swapped (`requirelock` or `SILLYDES_REQUIRE_LOCK=1` makes the table an er
 
 **Process hardening** (@sec:rd-8 has the table): Linux and macOS set `RLIMIT_CORE` to 0;
 Linux clears the dumpable flag, macOS calls `PT_DENY_ATTACH` and is signed with the hardened runtime. Windows
-replaces the access lists of the process and of its main thread by one entry that gives the owner only
+replaces the access lists of the process and of its main thread (and `start_thread` that of every other thread) by one entry that gives the owner only
 `PROCESS_QUERY_LIMITED_INFORMATION`, `PROCESS_TERMINATE` and `SYNCHRONIZE` (thread: the matching thread rights), plus an OWNER
 RIGHTS entry that grants `READ_CONTROL` only (so a debugger or dump tool of the same user cannot read it, and
 the owner cannot rewrite the list), sets the mitigation policies for dynamic code, extension points (AppInit DLLs,
@@ -198,7 +225,7 @@ global hooks), remote images and child processes, switches off the crash dialog,
 with Windows Error Reporting as excluded from dumps.
 
 The strict handle check (an exception on an invalid
-handle) is left out on purpose: the program is single-threaded and closes each handle once, so the gain is
+handle) is left out on purpose: the program closes each handle once, so the gain is
 small and a crash is worse than a failed call. An administrator, root and (on Windows) the debug privilege
 are not stopped; this is a mitigation, not a boundary. A user-only access list on output files was
 decided against: they inherit the folder's list, as every program's files do.
@@ -216,13 +243,12 @@ macOS: stack protector, fortify 2, PIE by default, the signature. MinGW: stack p
 **Constant time.** `value_barrier` (an empty asm on GCC and clang, a volatile read on MSVC) keeps the
 compiler from turning masks into branches in `Des::setkey`, `ct_equal` (the MAC compare), `has_weak_key` and the
 key file's hexadecimal decoding (`hex_digit`, branch-free, tested for every byte value). On arm64 CPUs that have it,
-the data-independent timing mode (DIT) is switched on once in `harden_process` (the program has no threads):
+the data-independent timing mode (DIT) is switched on in `harden_process` for the main thread and in `start_thread` for every other:
 `getauxval` on Linux, `sysctl hw.optional.arm.FEAT_DIT` on macOS, and on Windows arm64 (which has no way to ask) by trying the instruction under SEH.
 
 The DES layers are bitsliced, with no
 secret-dependent address or branch. So are the AES layers in the portable code, key expansion included: the
-S-box and its inverse are circuits, and the quarter shuffle moves bytes between fixed places. The code for
-the AES instructions of the CPU has no table and no branch on key or data to begin with. The canonical form of a phrase is made with full
+S-box and its inverse are circuits, and the quarter shuffle moves bytes between fixed places. The code for the AES instructions of the CPU has no table and no branch on key or data to begin with. SHA-512, in the portable code and with the SHA-512 instructions, is additions, XORs, rotations by fixed amounts and Boolean functions. The canonical form of a phrase is made with full
 scans of the Unicode tables, masks and a sort whose comparisons are fixed (@sec:st-7-1), and so is the UTF-8 of a
 line of a Windows console. Argon2i addresses
 its memory independently of the phrase; Argon2id is not

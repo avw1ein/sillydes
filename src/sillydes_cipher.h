@@ -20,9 +20,14 @@ public:
   // Per-block 2048-bit XEX mask: a PRF of the key, the salt and the block index.
   void tweak(uint64_t index, uint8_t out[256]) const;
 
-  // In place; n must be a multiple of 256.
-  void cbc_encrypt(uint8_t *p, size_t n, const uint8_t *iv) const;
-  void cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv) const;
+  // In place; n must be a multiple of 256. `workers` threads besides the caller compute the tweaks ahead of the
+  // chain (tweak_ring.h); the bytes are the same for every number of them.
+  void cbc_encrypt(uint8_t *p, size_t n, const uint8_t *iv, unsigned workers = 0) const;
+  void cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv, unsigned workers = 0) const;
+
+  // The threads that are of use for tweaks: a tweak takes a small part of the time of the DES core, so one
+  // thread keeps ahead of the chain.
+  enum { TWEAK_WORKERS = 1 };
 
 private:
   Des des_[NL];

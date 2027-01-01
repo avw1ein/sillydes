@@ -20,8 +20,53 @@ file.
 
 ## Unreleased {#sec:cl-unreleased}
 
+Nothing has been added after release 5.4.0.
+
+## Version 5.4.0 (2027-01-01) {#sec:cl-5-4-0}
+
+**File format: unchanged (5.2.0 and 5.3.0).** Every release from 5.3.0 on reads and writes the same two formats,
+and opens the files of this one.
+
+### Added {-}
+
+- **SHA-512 uses the SHA-512 instructions of the CPU** where it has them: on x86-64 (Linux, and Windows with MSVC)
+  and on arm64 (Linux, macOS on Apple silicon, and Windows). The program asks the CPU when it runs; on a CPU without
+  them it uses the portable code, and the files are the same.
+- **Threads compute the tweaks of a large file ahead**, when it is encrypted and when it is decrypted: for a file of
+  256 KiB or more up to three threads in format 5.3.0 and one in format 5.2.0, and none on one CPU. Each thread has
+  a stack of its own, locked as far as the system allows, that it wipes before it ends; it switches DIT on (arm64)
+  and gets the access list of the main thread (Windows). The files are the same with any number of threads.
+- **The CMake options `SILLYDES_SHA512`, `SILLYDES_SHA512_REQUIRED` and `SILLYDES_TSAN`**: the first set to OFF builds
+  the portable SHA-512 only, the second stops a build whose compiler cannot make the code for the instructions, the
+  third builds with ThreadSanitizer.
+
+### Changed {-}
+
+- **Speed**, on an Intel Core Ultra 7 265 with AES and SHA-512 instructions: 16 MiB with a key file take 0.11 s in
+  format 5.3.0 (about 150 MB/s) and 1.10 s in format 5.2.0 (about 15 MB/s), and on one core 0.15 s and 1.13 s;
+  release 5.3.7 takes 0.31 s and 1.32 s there (@sec:rd-2-5).
+- **The padding of SHA-512 is written in one step** and not byte by byte, which makes short messages, the tweaks
+  among them, faster on every CPU.
+- **The Linux binaries are built with GCC 14 on Ubuntu 24.04**, and carry its C library, glibc 2.39. GCC 14 and the
+  assembler of that system know the SHA-512 instructions of x86-64. Building from source takes any C++11 compiler;
+  one without the instructions builds the portable SHA-512.
+
+### Tests {-}
+
+- **Both codes of SHA-512**: against each other on random states and blocks, at every fill of the last block against
+  an independent implementation, in the constant-time tests, and on CPUs without the instructions that QEMU presents
+  (the build `old-cpu` of `tools/check_local.sh`); a check that the program holds the instructions in that code only.
+- **The threads**: CBC with 0 to 7 of them against a plain CBC in both formats, round trips of 300000 bytes and of
+  1 MiB, files of 1 MiB in the exchange between the systems, a residue scan of a file of 1 MiB that also looks for
+  tweaks, `ct_valgrind` with threads, and the whole suite under ThreadSanitizer (the build `tsan` and the job of that
+  name).
+
 ### Documentation {-}
 
+- **The cost of a key guess is that of a CPU with SHA-512 instructions**, the fastest that was measured: 25 times an
+  AES-256 trial in format 5.3.0 and 30 times in format 5.2.0, about 5 bits on a classical key search
+  (`tools/guess_cost.cpp`; [@sec:a53-5-4; @sec:a52-5-4]). The level of both formats, 2^512 guesses
+  at a key file, does not depend on it.
 - **The build of the book** stops on a reference that would be printed as `??`, as a range from a chapter to a
   section is; the two ends of a range are both chapters or both sections.
 
@@ -356,8 +401,8 @@ Argon2i by default. Releases from 5.2.2 on open such a file; 5.2.0 and 5.2.1 sto
 - Analysis tools. `tools/aes_structure.cpp` measures the structure of the AES core on the cipher of
   the program and runs under the target `check_analysis` (`-DSILLYDES_ANALYSIS_TOOLS=ON`) next to the
   tools for format 5.2.0. `tools/guess_cost.cpp` (`-DSILLYDES_GUESS_COST=ON`) times the tag check of
-  the smallest file in both formats against an AES-256 trial: 94 times as long in format 5.3.0 and
-  about 120 times in format 5.2.0. The design study behind the choice of the core, `tools/mix_*.cpp`
+  the smallest file in both formats against an AES-256 trial: 25 times as long in format 5.3.0 and
+  30 times in format 5.2.0. The design study behind the choice of the core, `tools/mix_*.cpp`
   with `tools/mix_study.h`, compares three keyless mixings on a block of four 128-bit words for 2 to
   10 layers and runs under the target `check_design`. None of them is part of a normal build.
 
@@ -485,7 +530,7 @@ documentation and a benchmark tool.
 ### Documentation {-}
 
 - @Ch:des-core gives the time of one key guess: the tag check of the smallest file takes
-  about 120 times as long as an AES-256 trial, about 7 bits on a classical key search
+  about 30 times as long as an AES-256 trial, about 5 bits on a classical key search
   ([@sec:a52-1; @sec:a52-5-4; @sec:a52-10-3]). The new tool `tools/guess_cost.cpp` (`-DSILLYDES_GUESS_COST=ON`, target
   `guess_cost`; x86-64 with AES-NI and the OpenSSL 3 development files of the system) measures it.
 - @Sec:rd-2 is written for a first reading: what you get and what you pay, where the strength

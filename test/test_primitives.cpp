@@ -2,6 +2,7 @@
 // Copyright (c) 1993-1994, 2026 Andy van Wezel
 //
 // Unit tests for the hash primitives, the block cipher and the handling of text from outside.
+#define _CRT_SECURE_NO_WARNINGS  // getenv is fine here
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,7 @@
 #include "test_os.h"
 #include "text.h"
 #include "text_reference.h"
+#include "tweak_ring.h"
 #include "unicode_tables.h"
 
 static std::string hex(const uint8_t *p, size_t n)
@@ -152,6 +154,55 @@ static double aes_speed(const Aes128 &a)
     seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   }
   return (double)bytes / 1e6 / seconds;
+}
+
+// Megabytes a second of the compression of SHA-512, over 0.1 s.
+static double sha512_speed(bool instructions)
+{
+  Buf m(64 * 128);
+  uint64_t h[8] = {0};
+  randbytes(m.data(), m.size());
+  const auto t0 = std::chrono::steady_clock::now();
+  double seconds = 0;
+  size_t bytes = 0;
+  while (seconds < 0.1) {
+    for (int i = 0; i < 16; i++) sha512_compress(h, m.data(), 64, instructions);
+    bytes += 16 * m.size();
+    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  }
+  return (double)bytes / 1e6 / seconds;
+}
+
+// The tweaks computed ahead by threads: for every number of workers the bytes of a plain CBC written here,
+// block by block with tweak and encrypt_block, around the ends of a chunk and of the ring of chunks; and
+// decryption back. More workers than TWEAK_MAX_WORKERS are that many.
+template <size_t BLOCK, class C>
+static void cbc_with_workers(const C &c, const char *name, std::initializer_list<size_t> sizes)
+{
+  uint8_t iv[BLOCK];
+  randbytes(iv, sizeof iv);
+  for (size_t blocks : sizes) {
+    Buf plain(BLOCK * blocks), want;
+    randbytes(plain.data(), plain.size());
+    want = plain;
+    uint8_t prev[BLOCK], t[BLOCK];
+    memcpy(prev, iv, BLOCK);
+    for (size_t i = 0; i < blocks; i++) {
+      c.tweak(i, t);
+      uint8_t *b = &want[BLOCK * i];
+      for (size_t k = 0; k < BLOCK; k++) b[k] ^= prev[k] ^ t[k];
+      c.encrypt_block(b);
+      for (size_t k = 0; k < BLOCK; k++) b[k] ^= t[k];
+      memcpy(prev, b, BLOCK);
+    }
+    for (unsigned workers : { 0u, 1u, 2u, 4u, 7u }) {
+      Buf x = plain;
+      c.cbc_encrypt(x.data(), x.size(), iv, workers);
+      if (x != want) { printf("FAIL: %s: CBC of %zu blocks with %u workers is not the plain CBC\n", name, blocks, workers); fails++; }
+      c.cbc_decrypt(x.data(), x.size(), iv, workers);
+      if (x != plain) { printf("FAIL: %s: CBC of %zu blocks with %u workers does not decrypt\n", name, blocks, workers); fails++; }
+    }
+  }
 }
 
 static int diffbytes(const uint8_t *a, const uint8_t *b)
@@ -436,6 +487,47 @@ int main()
         "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
   check("sha512 two blocks", sha512("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"),
         "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909");
+
+  // The padding at every fill of the last block: the hash of the hashes of 257 messages of 0 to 256 bytes, byte i
+  // of the message of n bytes being 7i + n mod 256. The value is that of Python's hashlib.
+  {
+    std::string all;
+    for (int n = 0; n <= 256; n++) {
+      Sha512 s;
+      uint8_t m[256], o[64];
+      for (int i = 0; i < n; i++) m[i] = (uint8_t)(7 * i + n);
+      s.update(m, (size_t)n);
+      s.final(o);
+      all.append((const char *)o, sizeof o);
+    }
+    check("sha512 of 0 to 256 bytes", sha512(all),
+          "3138757684caea1cb7fd3c1c5b41d9346c262bcdc8de8a6959c1c3c667cd19a3fca271650ba06211ff63294e86545242edf2f737cb3ec0a2fe6afbd97512efd8");
+  }
+
+  // The two implementations of the compression give the same state, for random states and blocks.
+  const bool sha_ins = sha512_instructions_available();
+  if (sha_ins) {
+    for (int t = 0; t < 10000; t++) {
+      uint64_t x[8], y[8];
+      uint8_t m[8 * 128], r;
+      randbytes((uint8_t *)x, sizeof x);
+      randbytes(m, sizeof m);
+      randbytes(&r, 1);
+      memcpy(y, x, sizeof y);
+      const size_t blocks = 1 + r % 8;
+      sha512_compress(x, m, blocks, false);
+      sha512_compress(y, m, blocks, true);
+      if (memcmp(x, y, sizeof x)) { printf("FAIL: sha512: portable code and SHA-512 instructions differ (%zu blocks)\n", blocks); fails++; break; }
+    }
+  } else {
+    puts("skipped: SHA-512 portable code against the SHA-512 instructions (the build or the CPU has none)");
+    // The fallback to the portable code is silent, so a runner whose CPU has the instructions says so.
+    const char *expected = getenv("SILLYDES_EXPECT_SHA512");
+    if (expected && strcmp(expected, "1") == 0) { puts("FAIL: SILLYDES_EXPECT_SHA512=1 says that this CPU has the SHA-512 instructions, and the program does not use them"); fails++; }
+  }
+  printf("info: SHA-512 compression: portable code %.0f MB/s", sha512_speed(false));
+  if (sha_ins) printf(", SHA-512 instructions %.0f MB/s (what the program uses here)\n", sha512_speed(true));
+  else puts(" (what the program uses here: the build or the CPU has no SHA-512 instructions)");
 
   uint8_t mac512[64];
   const std::string msg = "what do ya want for nothing?";
@@ -1099,6 +1191,30 @@ int main()
     for (int w = 0; w < 4; w++)
       for (int p = 0; p < 4; p++) ok = ok && memcmp(out + 16 * w + 4 * p, in + 16 * (w ^ p) + 4 * p, 4) == 0;
     if (!ok) { puts("FAIL: the quarter shuffle does not take piece p of word w to word w ^ p"); fails++; }
+  }
+
+  // CBC with the tweaks computed ahead, in both formats, and the number of threads for a file.
+  {
+    uint8_t aeskey[AES_LAYERS][16], maskkey[64];
+    randbytes(&aeskey[0][0], sizeof aeskey);
+    randbytes(maskkey, sizeof maskkey);
+    const size_t A = TWEAK_CHUNK / 64, D = TWEAK_CHUNK / 256;  // the blocks of a chunk
+    cbc_with_workers<64>(SillyAesCipher(aeskey, maskkey), "5.3.0", { 1, 2, 3, A - 1, A, A + 1, 2 * A, 2 * A + 1, 10 * A + 3, 40 * A + 1 });
+    cbc_with_workers<256>(cipher, "5.2.0", { 1, 2, 3, D - 1, D, D + 1, 2 * D + 1, 10 * D + 3, 13 * D });
+
+    // None on one CPU, one CPU for the chain, at most what the format has use for, none for fewer than 16
+    // chunks (256 KiB).
+    const size_t big = 64 * TWEAK_CHUNK, least = 15 * TWEAK_CHUNK + 1;
+    struct { unsigned cpus; size_t n; unsigned most, want; } cases[] = {
+      { 1, big, 4, 0 }, { 2, big, 4, 1 }, { 3, big, 4, 2 }, { 4, big, 4, 3 }, { 5, big, 4, 4 }, { 64, big, 4, 4 }, { 64, big, 1, 1 },
+      { 8, least - 1, 4, 0 }, { 8, least, 4, 4 }, { 2, least, 4, 1 }, { 0, big, 4, 0 }, { 8, 0, 4, 0 }, { 8, 1, 4, 0 },
+    };
+    for (auto &k : cases)
+      if (tweak_workers(k.cpus, k.n, k.most) != k.want) { printf("FAIL: tweak_workers(%u, %zu, %u) is %u, not %u\n", k.cpus, k.n, k.most, tweak_workers(k.cpus, k.n, k.most), k.want); fails++; }
+    const unsigned cpus = usable_cpus();
+    if (cpus < 1) { puts("FAIL: usable_cpus is 0"); fails++; }
+    printf("info: this process may use %u CPUs; for a file of 1 MiB, threads that compute tweaks ahead: %u in format 5.3.0, %u in format 5.2.0\n",
+           cpus, tweak_workers(cpus, 1 << 20, SillyAesCipher::TWEAK_WORKERS), tweak_workers(cpus, 1 << 20, SillyDesCipher::TWEAK_WORKERS));
   }
 
   // The cipher of format 5.3.0 with random keys, as the DES core above: CBC and back, equal plaintext
@@ -1900,7 +2016,7 @@ int main()
 
   if (fails) return 1;
   puts("ok: BLAKE2b, SHA-512, HMAC, Argon2id, DES, AES-128 and CRC-32 known answers; KDF bounds; S-box circuits exhaustive; bitsliced lanes independent; "
-       "AES portable code and CPU instructions agree; core block known answer; "
+       "AES and SHA-512 portable code and CPU instructions agree; SHA-512 at every fill of the last block; CBC with the tweaks computed ahead by 0 to 7 threads; the number of threads; core block known answer; "
        "format 5.3.0: keys, core block, tweak, CBC and quarter shuffle known answers, padding, container, "
        "the quarter shuffle from its definition, key, salt, mask key and tweak dependence, avalanche both ways, what the destructors leave; "
        "cipher round trips; whitening, salt, tweak and key-bit dependence; "

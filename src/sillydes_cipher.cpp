@@ -2,6 +2,7 @@
 // Copyright (c) 1993-1994, 2026 Andy van Wezel
 
 #include "sillydes_cipher.h"
+#include "tweak_ring.h"
 
 #include <cstring>
 
@@ -89,35 +90,47 @@ void SillyDesCipher::decrypt_block(uint8_t *b) const
 
 // CBC around all layers, with an XEX tweak per block: every block is its own permutation instance,
 // and no single layer sees a known input difference.
-void SillyDesCipher::cbc_encrypt(uint8_t *p, size_t n, const uint8_t *iv) const
+namespace {
+
+void tweaks_of(const void *cipher, uint64_t first, size_t count, uint8_t *out)
 {
-  uint8_t prev[256], tw[256];
-  memcpy(prev, iv, 256);
-  for (size_t b = 0; b + 256 <= n; b += 256) {
-    uint8_t *blk = p + b;
-    tweak(b / 256, tw);
-    for (int i = 0; i < 256; i++) blk[i] ^= prev[i] ^ tw[i];
-    encrypt_block(blk);
-    for (int i = 0; i < 256; i++) blk[i] ^= tw[i];
-    memcpy(prev, blk, 256);
-  }
-  wipe(tw, sizeof tw);
+  for (size_t i = 0; i < count; i++) ((const SillyDesCipher *)cipher)->tweak(first + i, out + 256 * i);
 }
 
-void SillyDesCipher::cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv) const
+void encrypt_run(const void *cipher, uint8_t *p, size_t blocks, const uint8_t *tw, uint8_t *prev)
 {
-  uint8_t prev[256], cur[256], tw[256];
-  memcpy(prev, iv, 256);
-  for (size_t b = 0; b + 256 <= n; b += 256) {
-    uint8_t *blk = p + b;
-    tweak(b / 256, tw);
-    memcpy(cur, blk, 256);
-    for (int i = 0; i < 256; i++) blk[i] ^= tw[i];
-    decrypt_block(blk);
-    for (int i = 0; i < 256; i++) blk[i] ^= prev[i] ^ tw[i];
+  for (size_t b = 0; b < blocks; b++, p += 256, tw += 256) {
+    for (int i = 0; i < 256; i++) p[i] ^= prev[i] ^ tw[i];
+    ((const SillyDesCipher *)cipher)->encrypt_block(p);
+    for (int i = 0; i < 256; i++) p[i] ^= tw[i];
+    memcpy(prev, p, 256);
+  }
+}
+
+void decrypt_run(const void *cipher, uint8_t *p, size_t blocks, const uint8_t *tw, uint8_t *prev)
+{
+  uint8_t cur[256];
+  for (size_t b = 0; b < blocks; b++, p += 256, tw += 256) {
+    memcpy(cur, p, 256);
+    for (int i = 0; i < 256; i++) p[i] ^= tw[i];
+    ((const SillyDesCipher *)cipher)->decrypt_block(p);
+    for (int i = 0; i < 256; i++) p[i] ^= prev[i] ^ tw[i];
     memcpy(prev, cur, 256);
   }
-  wipe(tw, sizeof tw);
+}
+
+}  // namespace
+
+void SillyDesCipher::cbc_encrypt(uint8_t *p, size_t n, const uint8_t *iv, unsigned workers) const
+{
+  const TweakedCipher c = { this, 256, tweaks_of, encrypt_run };
+  tweaked_cbc(c, p, n, iv, workers);
+}
+
+void SillyDesCipher::cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv, unsigned workers) const
+{
+  const TweakedCipher c = { this, 256, tweaks_of, decrypt_run };
+  tweaked_cbc(c, p, n, iv, workers);
 }
 
 void pad256(Buf &b, uint8_t lenmask)

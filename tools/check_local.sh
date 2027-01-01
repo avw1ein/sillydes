@@ -23,27 +23,34 @@ OUT=build/check
 
 # name | configure | test command (run in the root) | memory tokens | waits for the build of
 # The test commands are those of TESTING.md section 1.
+# ThreadSanitizer keeps a shadow of the memory that the program uses, so its phrase runs take four tokens.
 BUILDS=(
   "ci|cmake --preset ci|ctest --preset ci -j 4 && cmake --build --preset ci --target sbom|1|"
   "clang|cmake --preset ci -B build/clang -DCMAKE_CXX_COMPILER=clang++|ctest --test-dir build/clang --output-on-failure -V -j 4|1|"
-  "portable|cmake --preset ci -B build/portable -DSILLYDES_HW_AES=OFF|ctest --test-dir build/portable --output-on-failure -V -j 4|1|"
+  "portable|cmake --preset ci -B build/portable -DSILLYDES_HW_AES=OFF -DSILLYDES_SHA512=OFF|ctest --test-dir build/portable --output-on-failure -V -j 4|1|"
   "static|cmake --preset ci -B build/static -DSILLYDES_STATIC=ON|ctest --test-dir build/static --output-on-failure -V -j 4|1|"
+  "static-g++-14|cmake --preset ci -B build/static-g++-14 -DCMAKE_CXX_COMPILER=g++-14 -DSILLYDES_STATIC=ON|ctest --test-dir build/static-g++-14 --output-on-failure -V -j 4|1|"
   "arm64|cmake --preset arm64|ctest --preset arm64 -j 4 && cmake --build --preset arm64 --target sbom|1|"
   "arm64-static|cmake --preset arm64 -B build/arm64-static -DSILLYDES_STATIC=ON|QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest --test-dir build/arm64-static --output-on-failure -V -j 4|1|"
   "s390x|cmake --preset s390x|ctest --preset s390x -j 2|1|ci"
   "mingw-x86_64|cmake --preset mingw-x86_64|cmake -DBINARY=build/mingw-x86_64/sillydes.exe -DCOMPILER_ID=GNU -P cmake/check_hardening.cmake|0|"
   "sanitize|cmake --preset ci -B build/sanitize -DSILLYDES_SANITIZE=ON|ctest --test-dir build/sanitize --output-on-failure -V -j 4|1|"
+  "tsan|cmake --preset ci -B build/tsan -DSILLYDES_TSAN=ON|ctest --test-dir build/tsan --output-on-failure -V -j 4|4|"
   "fuzz|cmake --preset ci -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DSILLYDES_FUZZ=ON -DSILLYDES_BUILD_TESTS=OFF|ctest --test-dir build/fuzz -R fuzz_parsers --output-on-failure -V -j 2|0|"
   "debug|cmake --preset debug|ctest --preset debug -j 4|1|"
   "ct-g++-O0|cmake --preset ci -B build/ct-g++-O0 -DCMAKE_CXX_COMPILER=g++ -DSILLYDES_OPT_LEVEL=0|ctest --test-dir build/ct-g++-O0 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-g++-O2|cmake --preset ci -B build/ct-g++-O2 -DCMAKE_CXX_COMPILER=g++ -DSILLYDES_OPT_LEVEL=2|ctest --test-dir build/ct-g++-O2 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-g++-O3|cmake --preset ci -B build/ct-g++-O3 -DCMAKE_CXX_COMPILER=g++ -DSILLYDES_OPT_LEVEL=3|ctest --test-dir build/ct-g++-O3 -L constant-time --output-on-failure -V -j 4|0|"
+  "ct-g++-14-O0|cmake --preset ci -B build/ct-g++-14-O0 -DCMAKE_CXX_COMPILER=g++-14 -DSILLYDES_OPT_LEVEL=0|ctest --test-dir build/ct-g++-14-O0 -L constant-time --output-on-failure -V -j 4|0|"
+  "ct-g++-14-O2|cmake --preset ci -B build/ct-g++-14-O2 -DCMAKE_CXX_COMPILER=g++-14 -DSILLYDES_OPT_LEVEL=2|ctest --test-dir build/ct-g++-14-O2 -L constant-time --output-on-failure -V -j 4|0|"
+  "ct-g++-14-O3|cmake --preset ci -B build/ct-g++-14-O3 -DCMAKE_CXX_COMPILER=g++-14 -DSILLYDES_OPT_LEVEL=3|ctest --test-dir build/ct-g++-14-O3 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-clang++-O0|cmake --preset ci -B build/ct-clang++-O0 -DCMAKE_CXX_COMPILER=clang++ -DSILLYDES_OPT_LEVEL=0|ctest --test-dir build/ct-clang++-O0 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-clang++-O2|cmake --preset ci -B build/ct-clang++-O2 -DCMAKE_CXX_COMPILER=clang++ -DSILLYDES_OPT_LEVEL=2|ctest --test-dir build/ct-clang++-O2 -L constant-time --output-on-failure -V -j 4|0|"
   "ct-clang++-O3|cmake --preset ci -B build/ct-clang++-O3 -DCMAKE_CXX_COMPILER=clang++ -DSILLYDES_OPT_LEVEL=3|ctest --test-dir build/ct-clang++-O3 -L constant-time --output-on-failure -V -j 4|0|"
   "unicode|tools/fetch_ucd.sh build/ucd && cmake --preset ci -B build/unicode -DSILLYDES_REGENERATE_UNICODE=\"\$ROOT/build/ucd\"|ctest --test-dir build/unicode -R unicode_check --output-on-failure|0|"
   "analysis|cmake --preset ci -B build/analysis -DSILLYDES_ANALYSIS_TOOLS=ON|ctest --test-dir build/analysis -R analysis_check --output-on-failure|0|"
   "interop|true|interop|1|ci arm64"
+  "old-cpu|true|old_cpu|1|ci arm64"
   "timing|cmake --preset ci -B build/timing -DSILLYDES_TIMING_TESTS=ON -DSILLYDES_TIMING_SCALE=10|ctest --test-dir build/timing -R ct_timing --output-on-failure -V|0|"
 )
 
@@ -97,6 +104,28 @@ interop() {
     QEMU_LD_PREFIX=/usr/aarch64-linux-gnu build/arm64/test_e2e build/arm64/sillydes . --interop-check "$dir" linux-x64,linux-arm64
 }
 
+# The fallback to the portable code: the same binaries on CPUs that QEMU presents without the SHA-512
+# instructions (Nehalem: no AES-NI and no AVX2 either; Haswell: with AVX2; Cortex-A72). Each must say that it
+# uses the portable SHA-512, pass the unit tests and open hello.sdes.
+old_cpu() {
+  local cpu dir=$ROOT/build/old-cpu run
+  rm -rf "$dir" && mkdir -p "$dir" || return 1
+  cp sample.key "$dir/sample.key" && chmod 600 "$dir/sample.key" || return 1
+  for cpu in Nehalem Haswell cortex-a72; do
+    echo "== $cpu"
+    case $cpu in
+      cortex-*) run="qemu-aarch64 -L /usr/aarch64-linux-gnu -cpu $cpu build/arm64" ;;
+      *) run="qemu-x86_64 -cpu $cpu build/ci" ;;
+    esac
+    $run/test_primitives > "$dir/$cpu.txt" 2>&1 || { cat "$dir/$cpu.txt"; return 1; }
+    cat "$dir/$cpu.txt"
+    grep -q '^info: SHA-512 compression: portable code .* (what the program uses here' "$dir/$cpu.txt" || { echo "FAIL: not the portable SHA-512 on $cpu"; return 1; }
+    $run/sillydes act=dm in=hello.sdes out="$dir/$cpu.out" key="$dir/sample.key" || return 1
+    cmp "$dir/$cpu.out" "$dir/Nehalem.out" && [ -s "$dir/$cpu.out" ] || return 1
+  done
+  cat "$dir/Nehalem.out"
+}
+
 pipeline() {
   local name=$1 configure=$2 tests=$3 tokens=$4 after=$5 log=$OUT/$1.log t0 dir rc=0 i
   t0=$(date +%s)
@@ -112,6 +141,7 @@ pipeline() {
       until [ -e "$OUT/$dep.built" ] || [ -e "$OUT/$dep.status" ]; do sleep 1; done
       [ -e "$OUT/$dep.built" ] || { echo "== $name: the build $dep failed"; rc=1; }
     done
+    [ "$tokens" -le "$TOKENS" ] || tokens=$TOKENS
     if [ $rc = 0 ]; then
       for ((i = 0; i < tokens; i++)); do read -r -u 9; done
       echo "== $name: tests"

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Andy van Wezel
 
 #include "sillyaes_cipher.h"
+#include "tweak_ring.h"
 
 #include <cstring>
 
@@ -82,35 +83,47 @@ void SillyAesCipher::decrypt_block(uint8_t *b) const
 
 // CBC around all layers, with an XEX tweak per block: every block is its own permutation instance,
 // and no single layer sees a known input difference.
-void SillyAesCipher::cbc_encrypt(uint8_t *p, size_t n, const uint8_t *iv) const
+namespace {
+
+void tweaks_of(const void *cipher, uint64_t first, size_t count, uint8_t *out)
 {
-  uint8_t prev[64], tw[64];
-  memcpy(prev, iv, 64);
-  for (size_t b = 0; b + 64 <= n; b += 64) {
-    uint8_t *blk = p + b;
-    tweak(b / 64, tw);
-    for (int i = 0; i < 64; i++) blk[i] ^= prev[i] ^ tw[i];
-    encrypt_block(blk);
-    for (int i = 0; i < 64; i++) blk[i] ^= tw[i];
-    memcpy(prev, blk, 64);
-  }
-  wipe(tw, sizeof tw);
+  for (size_t i = 0; i < count; i++) ((const SillyAesCipher *)cipher)->tweak(first + i, out + 64 * i);
 }
 
-void SillyAesCipher::cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv) const
+void encrypt_run(const void *cipher, uint8_t *p, size_t blocks, const uint8_t *tw, uint8_t *prev)
 {
-  uint8_t prev[64], cur[64], tw[64];
-  memcpy(prev, iv, 64);
-  for (size_t b = 0; b + 64 <= n; b += 64) {
-    uint8_t *blk = p + b;
-    tweak(b / 64, tw);
-    memcpy(cur, blk, 64);
-    for (int i = 0; i < 64; i++) blk[i] ^= tw[i];
-    decrypt_block(blk);
-    for (int i = 0; i < 64; i++) blk[i] ^= prev[i] ^ tw[i];
+  for (size_t b = 0; b < blocks; b++, p += 64, tw += 64) {
+    for (int i = 0; i < 64; i++) p[i] ^= prev[i] ^ tw[i];
+    ((const SillyAesCipher *)cipher)->encrypt_block(p);
+    for (int i = 0; i < 64; i++) p[i] ^= tw[i];
+    memcpy(prev, p, 64);
+  }
+}
+
+void decrypt_run(const void *cipher, uint8_t *p, size_t blocks, const uint8_t *tw, uint8_t *prev)
+{
+  uint8_t cur[64];
+  for (size_t b = 0; b < blocks; b++, p += 64, tw += 64) {
+    memcpy(cur, p, 64);
+    for (int i = 0; i < 64; i++) p[i] ^= tw[i];
+    ((const SillyAesCipher *)cipher)->decrypt_block(p);
+    for (int i = 0; i < 64; i++) p[i] ^= prev[i] ^ tw[i];
     memcpy(prev, cur, 64);
   }
-  wipe(tw, sizeof tw);
+}
+
+}  // namespace
+
+void SillyAesCipher::cbc_encrypt(uint8_t *p, size_t n, const uint8_t *iv, unsigned workers) const
+{
+  const TweakedCipher c = { this, 64, tweaks_of, encrypt_run };
+  tweaked_cbc(c, p, n, iv, workers);
+}
+
+void SillyAesCipher::cbc_decrypt(uint8_t *p, size_t n, const uint8_t *iv, unsigned workers) const
+{
+  const TweakedCipher c = { this, 64, tweaks_of, decrypt_run };
+  tweaked_cbc(c, p, n, iv, workers);
 }
 
 // The last byte holds the number of data bytes in the last block, 0 to 63, in its low six bits and

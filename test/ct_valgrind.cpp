@@ -10,9 +10,9 @@
 // Run alone the program only exercises the same code and prints ok.
 //
 // In scope: the key schedule and the layer of DES and of AES-128 (the portable code, and the glue
-// around the AES instructions of the CPU where the build and the CPU have them), SHA-512, HMAC,
+// around the AES instructions of the CPU where the build and the CPU have them), SHA-512 (the same two), HMAC,
 // BLAKE2b, the MAC compare, the hex decoding of key files, and for both formats the key derivation
-// from a key file, the cipher in CBC mode, padding, and seal. The canonical form of a phrase (the
+// from a key file, the cipher in CBC mode, also with threads that compute the tweaks ahead, padding, and seal. The canonical form of a phrase (the
 // UTF-8 check, the normalisation, the count of its characters) and the UTF-8 of a line of a Windows
 // console, with the phrase secret: only whether the phrase can be used and how long its canonical
 // form is are made public.
@@ -37,6 +37,7 @@
 #include "sillyaes_cipher.h"
 #include "sillydes_cipher.h"
 #include "text.h"
+#include "tweak_ring.h"
 
 static int fails;
 
@@ -144,6 +145,20 @@ int main(int argc, char **argv)
     declassify(out, sizeof out);
     Hmac512(key, sizeof key).mac(msg, sizeof msg, out);
     declassify(out, sizeof out);
+    // The compression with a secret state and secret blocks: the portable code, and the code with the SHA-512
+    // instructions where the build has it and the CPU that Valgrind presents can run it. The two must agree.
+    printf("info: the code with the SHA-512 instructions is %s\n", sha512_instructions_available() ? "checked" : "not checked: the build or the CPU that Valgrind presents has none");
+    uint64_t state[2][8];
+    for (int ins = 0; ins < (sha512_instructions_available() ? 2 : 1); ins++) {
+      uint8_t blocks[256];
+      fill(blocks, sizeof blocks, 9);
+      fill((uint8_t *)state[ins], sizeof state[ins], 11);
+      secret(blocks, sizeof blocks);
+      secret(state[ins], sizeof state[ins]);
+      sha512_compress(state[ins], blocks, 2, ins == 1);
+      declassify(state[ins], sizeof state[ins]);
+      expect(memcmp(state[ins], state[0], sizeof state[0]) == 0, "SHA-512 compression, portable code and instructions");
+    }
     Blake2b b(64);
     b.update(msg, sizeof msg);
     b.final(out);
@@ -236,6 +251,17 @@ int main(int argc, char **argv)
     declassify(&km.lenmask, 1);
     unpad256(back, km.lenmask);
     expect(back == plain, "key file round trip");
+
+    // Two threads compute the tweaks of three chunks and a part ahead of the chain, both ways.
+    Buf many(3 * TWEAK_CHUNK + 5 * 256);
+    fill(many.data(), many.size(), 37);
+    Buf ahead = many;
+    secret(ahead.data(), ahead.size());
+    c.cbc_encrypt(ahead.data(), ahead.size(), iv, 2);
+    declassify(ahead.data(), ahead.size());
+    c.cbc_decrypt(ahead.data(), ahead.size(), iv, 2);
+    declassify(ahead.data(), ahead.size());
+    expect(ahead == many, "round trip with tweaks computed ahead");
     declassify(in.key, sizeof in.key);
     declassify(km.key, sizeof km.key);
     (void)keycopy;
@@ -279,6 +305,16 @@ int main(int argc, char **argv)
     declassify(&km.lenmask, 1);
     unpad64(back, km.lenmask);
     expect(back == plain, "5.3.0 key file round trip");
+
+    Buf many(3 * TWEAK_CHUNK + 5 * 64);
+    fill(many.data(), many.size(), 38);
+    Buf ahead = many;
+    secret(ahead.data(), ahead.size());
+    c.cbc_encrypt(ahead.data(), ahead.size(), iv, 2);
+    declassify(ahead.data(), ahead.size());
+    c.cbc_decrypt(ahead.data(), ahead.size(), iv, 2);
+    declassify(ahead.data(), ahead.size());
+    expect(ahead == many, "5.3.0 round trip with tweaks computed ahead");
 
     uint8_t block[64], copy[64];
     fill(block, sizeof block, 36);

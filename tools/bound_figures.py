@@ -194,7 +194,7 @@ even = at_one(lambda q: Fraction(q * (q - 1), 2 * 2**96) * 2)
 check(round(even) == 48, f"         an even chance (q^2/2^97 = 1/2) near 2^{even:.2f} files; for the salt of 128 bits near 2^64")
 check(round(1 - math.exp(-0.5), 2) == 0.39, f"         the count of equal blocks under one key at 2^64 blocks: 1 - e^(-1/2) = {1 - math.exp(-0.5):.3f}")
 check(lg(Fraction((2**32 * 2**20) ** 2, 2**129)) == -25, "         2^32 files of 16 MiB, 2^20 blocks each, under one GCM key: (qn)^2/2^129 = 2^-25")
-check(round(9.2e9 / 54e6) == 170, f"         9.2 GB/s against 54 MB/s: {9.2e9 / 54e6:.0f} times")
+check(round(9.2e9 / 110e6) == 84, f"         9.2 GB/s against 110 MB/s: {9.2e9 / 110e6:.0f} times")
 
 print("4. The two counts, against the exact distribution of the largest number of equal draws")
 cases, closest_tail, closest_mean = 0, (0, ""), (0, "")

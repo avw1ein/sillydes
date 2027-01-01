@@ -46,9 +46,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 The program is `build\Release\sillydes.exe`. With MSYS2 (UCRT64 shell) use `cmake -S . -B build -G Ninja`, then `cmake --build build` and `ctest --test-dir build`; the program is `build/sillydes.exe`. Both are linked statically: no DLL needs to go with the program. The presets are for Unix-like shells; the commands above are what the project's tests on Windows run. On Linux, the preset `mingw-x86_64` compiles and links the Windows program with MinGW-w64 (`g++-mingw-w64-x86-64`) without running it.
 
-*AES instructions*
+*AES and SHA-512 instructions, threads*
 
 On every system the build holds two implementations of AES-128: bitsliced code for every CPU, and code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64). The program decides when it runs: it uses the instructions when the CPU has them and the bitsliced code otherwise. The files are the same either way. Add `-DSILLYDES_HW_AES=OFF` to the configure command to build the bitsliced code only.
+
+SHA-512 makes the keys, the whitening, the tweaks and the tag, and has two implementations as well: portable code for every CPU, and code with the SHA-512 instructions that newer CPUs have (on x86-64 Intel's Arrow Lake and Lunar Lake, for example, and no Mac with an Intel CPU; on arm64 Apple silicon and many server CPUs). The program asks the CPU when it runs and uses the portable code where the instructions are not there. To build the code for x86-64 takes GCC 14, Clang 17 or a Visual Studio that has the intrinsics; with an older compiler, and with MinGW, the build has the portable SHA-512 only. `-DSILLYDES_SHA512=OFF` leaves the code for the instructions out.
+
+For a file of 256 KiB or more the program computes the tweaks (@sec:a53-9) on more threads, ahead of the encryption or decryption: up to three in format 5.3.0 and one in format 5.2.0, at least one fewer than the CPUs it may use; on one CPU it runs alone. The files are the same whatever runs.
 
 **Systems and tests.** Every push is built and tested on all of these systems by the build workflow (`.github/workflows/build.yml`), on GitHub's own runners: the unit tests, the end-to-end tests with the real program (a phrase typed into a terminal included), a search of the exited process's memory for secrets, and a check that files of both formats made on every system open on every other. A runner is a server image, not your computer, so what depends on your setup (your terminal, your shell profile, a machine with less than 2 GiB free) is not covered. @ch:testing says what is tested and what is not.
 

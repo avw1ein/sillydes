@@ -12,6 +12,14 @@ if(SILLYDES_SANITIZE)
   endif()
 endif()
 
+if(SILLYDES_TSAN)
+  if(SILLYDES_SANITIZE OR NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "SILLYDES_TSAN is for GCC or Clang on Linux, and not together with SILLYDES_SANITIZE")
+  endif()
+  add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=thread)
+endif()
+
 if(NOT SILLYDES_HARDEN)
   return()
 endif()
@@ -36,7 +44,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
       sillydes_add_flag(-mbranch-protection=standard)  # PAC and BTI
       # The linker writes the BTI marker only when every object of the link has it, and a CPU with BTI
       # then stops the program at an indirect branch into code without landing pads. -z force-bti would
-      # write the marker over a C library built without BTI (the static glibc of Ubuntu 22.04 and 24.04),
+      # write the marker over a C library built without BTI (the static glibc of Ubuntu 24.04),
       # so the marker is left to the linker. SILLYDES_BTI says whether this toolchain gives it: a small
       # program, linked as the program is (static or not), read back; the hardening test holds the
       # program to it.
@@ -70,7 +78,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 
   # Checks of the C library on buffer sizes. Needs optimisation, clashes with the sanitizers, and
   # the distribution may define it already, hence -U first.
-  if(NOT SILLYDES_SANITIZE AND NOT WIN32)
+  if(NOT SILLYDES_SANITIZE AND NOT SILLYDES_TSAN AND NOT WIN32)
     if(APPLE)
       set(fortify 2)
     else()

@@ -4,7 +4,7 @@
 # Builds and tests on a push of a branch that changes more than documents, and by hand, on Linux, macOS
 # and Windows runners of both architectures and on s390x (big endian) under QEMU, and checks that the
 # files of both formats made by each build open with every other build. Among the builds are the five of
-# the release, with the commands of release.yml: the static Linux builds on Ubuntu 22.04, the universal
+# the release, with the commands of release.yml: the static Linux builds with GCC 14, the universal
 # macOS build, and MSVC on Windows.
 #
 # The job gate looks for the record of a passed run for the same code (tools/ci_record.sh: the
@@ -96,33 +96,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cxx: [g++, clang++]
+        cxx: [g++-14, clang++]
     runs-on: ubuntu-24.04
     env:
       CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
-      - run: cmake --preset ci
+      - run: cmake --preset ci -DSILLYDES_SHA512_REQUIRED=ON
       - run: cmake --build --preset ci
       - run: ctest --preset ci --parallel 4
       # The SBOM describes the binary built above, so it is generated here and kept as an artifact.
       - run: cmake --build --preset ci --target sbom
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.cxx == 'g++'
+        if: matrix.cxx == 'g++-14'
         with:
           name: sillydes-sbom
           path: build/ci/sillydes.cdx.json
       - name: Files for the other systems (interop)
-        if: matrix.cxx == 'g++'
+        if: matrix.cxx == 'g++-14'
         run: build/ci/test_e2e build/ci/sillydes . --interop-make interop linux-x64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.cxx == 'g++'
+        if: matrix.cxx == 'g++-14'
         with:
           name: interop-linux-x64
           path: interop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.cxx == 'g++'
+        if: matrix.cxx == 'g++-14'
         with:
           name: bin-linux-x64
           path: |
@@ -135,10 +135,12 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04-arm
+    env:
+      CXX: g++-14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
-      - run: cmake --preset ci
+      - run: cmake --preset ci -DSILLYDES_SHA512_REQUIRED=ON
       - run: cmake --build --preset ci
       - run: ctest --preset ci --parallel 4
       - name: Files for the other systems (interop)
@@ -155,7 +157,7 @@ jobs:
             build/ci/test_e2e
 
   # The Linux program as it is released: a static PIE that needs no library of the system, built as
-  # release.yml builds it, on Ubuntu 22.04. The whole suite runs on that binary (the preloaded residue
+  # release.yml builds it, with the GCC 14 and the C library of Ubuntu 24.04. The whole suite runs on that binary (the preloaded residue
   # scan is left out: it needs the dynamic loader; the scan binary does the same search).
   linux-static:
     needs: gate
@@ -163,12 +165,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    env:
+      CXX: g++-14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
-      - run: cmake --preset ci -DSILLYDES_STATIC=ON
+      - run: cmake --preset ci -DSILLYDES_STATIC=ON -DSILLYDES_SHA512_REQUIRED=ON
       - run: cmake --build --preset ci
       - run: ctest --preset ci --parallel 4
       - run: |
@@ -176,18 +180,38 @@ jobs:
           ldd build/ci/sillydes || true
           file build/ci/sillydes | grep -q static
 
-  # Without the code for the AES instructions of the CPU (SILLYDES_HW_AES=OFF): every runner has those
-  # instructions, so this build is where the portable bitsliced AES runs the whole suite.
+  # Without the code for the AES instructions of the CPU (SILLYDES_HW_AES=OFF) and for its SHA-512
+  # instructions (SILLYDES_SHA512=OFF): every runner has the AES instructions, so this build is where the
+  # portable code of both runs the whole suite on any CPU.
   portable-aes:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
+    env:
+      CXX: g++-14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
-      - run: cmake --preset ci -DSILLYDES_HW_AES=OFF
+      - run: cmake --preset ci -DSILLYDES_HW_AES=OFF -DSILLYDES_SHA512=OFF
       - run: cmake --build --preset ci
       - run: ctest --preset ci --parallel 4
+
+  # ThreadSanitizer: the threads that compute tweaks ahead, in the unit tests (the cipher with 1 to 7
+  # threads) and in the program that the end-to-end test runs. ThreadSanitizer needs fewer random bits
+  # in the addresses of mappings than Ubuntu 24.04 sets.
+  tsan:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - run: cmake --preset ci -B build/tsan -DSILLYDES_TSAN=ON
+      - run: cmake --build build/tsan
+      - run: ctest --test-dir build/tsan --output-on-failure -V --parallel 4
 
   # AddressSanitizer and UndefinedBehaviorSanitizer on Linux (on macOS: constant-time.yml). The
   # end-to-end test runs without its residue scan (a preloaded scanner does not go with the sanitizer's
@@ -196,6 +220,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
+    env:
+      CXX: g++-14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build; }
@@ -212,6 +238,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
+    env:
+      CXX: g++-14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build g++-s390x-linux-gnu qemu-user qemu-user-binfmt
@@ -232,13 +260,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: macos-arm64, os: macos-26 }
-          - { label: macos-x64, os: macos-15-intel }
+          - { label: macos-arm64, os: macos-26, sha512: '1' }  # Apple silicon has the SHA-512 instructions; the unit tests then insist that they are used
+          - { label: macos-x64, os: macos-15-intel, sha512: '' }
     runs-on: ${{ matrix.os }}
+    env:
+      SILLYDES_EXPECT_SHA512: ${{ matrix.sha512 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: command -v ninja > /dev/null || brew install ninja
-      - run: cmake --preset universal
+      - run: cmake --preset universal -DSILLYDES_SHA512_REQUIRED=ON
       - run: cmake --build --preset universal
       - run: ctest --preset universal --parallel 4
       - name: Architectures and signature
@@ -272,7 +302,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cmake -S . -B build -DSILLYDES_WERROR=ON
+      - run: cmake -S . -B build -DSILLYDES_WERROR=ON -DSILLYDES_SHA512_REQUIRED=ON
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure -V --parallel 4
         env:
@@ -364,12 +394,12 @@ jobs:
   # Every job passed: the record of this code (tools/ci_record.sh), which a later run for the same code
   # and release.yml look for; build-nomacos when the gate left the macOS jobs out.
   record:
-    needs: [gate, cmake, linux-arm64, linux-static, portable-aes, sanitize, big-endian, macos, windows-msvc, windows-mingw, interop]
+    needs: [gate, cmake, linux-arm64, linux-static, portable-aes, tsan, sanitize, big-endian, macos, windows-msvc, windows-mingw, interop]
     if: >-
       !cancelled() && needs.gate.outputs.run == 'true' &&
       needs.cmake.result == 'success' && needs.linux-arm64.result == 'success' &&
       needs.linux-static.result == 'success' && needs.portable-aes.result == 'success' &&
-      needs.sanitize.result == 'success' && needs.big-endian.result == 'success' &&
+      needs.tsan.result == 'success' && needs.sanitize.result == 'success' && needs.big-endian.result == 'success' &&
       needs.windows-msvc.result == 'success' &&
       needs.windows-mingw.result == 'success' && needs.interop.result == 'success' &&
       (needs.macos.result == 'success' || (needs.gate.outputs.macos == 'false' && needs.macos.result == 'skipped'))

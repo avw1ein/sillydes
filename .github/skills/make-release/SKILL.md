@@ -137,14 +137,14 @@ gh auth status
 ```
 
 - Untracked files that are not part of the release (for example a local plan) must not be added.
-- The tools of the local check list: g++ and clang++, cmake 3.21 or newer, ninja, valgrind (with
+- The tools of the local check list: g++, g++-14 and clang++, cmake 3.21 or newer, ninja, valgrind (with
   `valgrind/memcheck.h`), g++-aarch64-linux-gnu, g++-s390x-linux-gnu, g++-mingw-w64-x86-64, qemu-user with
   qemu-user-binfmt, binutils for aarch64 (objdump), pandoc and LuaLaTeX for the book, and free memory for
   the phrase tests: 2.5 GiB for each that runs at once (`tools/check_local.sh` shares out what there is).
 - Review what changed since the last release: `git log --oneline vPREV..HEAD` and
   `git diff --stat vPREV..HEAD -- src`. For a release that must not change a format, look
   specifically at `container.*`, `keys.*`, `kdf.*`, `sillydes_cipher.*`, `des.*`, `sillyaes_cipher.*`,
-  `aes*`, `sha512.*`, `blake2b.*`, `armor.*`, `text.*`, `unicode_tables.h`, `version.h`, the table of the
+  `aes*`, `sha512*`, `tweak_ring.*`, `blake2b.*`, `armor.*`, `text.*`, `unicode_tables.h`, `version.h`, the table of the
   formats in `common.cpp` (`FORMATS`: name, magic, block, IV and header length of each) and the constants
   in `common.h` (`SALT_LEN`, `TAG_LEN`, `NL`, `AES_LAYERS`). A change there that alters the bytes on
   disk of a format is a change to that format, which no release makes (it needs a format of its own, see
@@ -230,7 +230,7 @@ Report the lines Title and Pages of the summary of the book run.
 
 After the report, bring the local `main` up to date (`git checkout main && git merge --ff-only origin/main`).
 Fix a failure forward with a normal commit on the branch and a new hand-off. Do not tag until `build.yml` has
-passed the code of the release commit (all 22 of its jobs with macOS, 18 without), and, with a new book,
+passed the code of the release commit (all 23 of its jobs with macOS, 19 without), and, with a new book,
 `book.yml` its documents.
 
 A release dry run is needed only when `release.yml`, or a build command of the release, changed since the
@@ -289,7 +289,7 @@ and `CI_BOOK` once (the summary of `prepare` names the choices, and the book tha
 checks that the tagged commit is on `main`, that `build.yml` passed its code (the record of
 `tools/ci_record.sh`: `build`, or without macOS also `build-nomacos`), and the tag against `PACKAGE_VERSION`
 and the changelog (`prepare`); builds
-and tests on each target (`build`: the `ci` preset with `-DSILLYDES_STATIC=ON` on Ubuntu 22.04 and its arm64
+and tests on each target (`build`: the `ci` preset with `-DSILLYDES_STATIC=ON` and `g++-14` on Ubuntu 24.04 and its arm64
 twin, the `universal` preset on macOS, MSVC on Windows x64 and arm64 with `SILLYDES_EXPECT_DIT=1` on arm64),
 checks that the banner names the version, makes the interop files, generates the SBOM with
 `tools/gen_sbom.sh` and names the files after the release; opens the interop files of all binaries on each
@@ -303,8 +303,8 @@ attestation (`book`); and, when all of that succeeded, verifies the attestations
 the SBOMs and the book and runs `gh release create --verify-tag --notes-file` with the
 changelog section and a note that Windows and macOS binaries are not signed (`publish`). The Linux
 binaries are static PIEs (`file` must say `static`; `ldd` says `statically linked`; the workflow checks it), so
-they need no library of the system, and they carry the glibc of the image that built them (Ubuntu 22.04, kept
-for its conservative toolchain; the kernel needs only the syscalls the program uses).
+they need no library of the system, and they carry the glibc of the image that built them (Ubuntu 24.04; the kernel needs only the syscalls the
+program uses).
 
 ## 6. Verify the release
 

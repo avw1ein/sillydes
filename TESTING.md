@@ -1,4 +1,4 @@
-# SillyDES 5.3.7: tests, verification and CI
+# SillyDES 5.4.0: tests, verification and CI
 
 What is tested, how, why each test is built the way it is, and what the tests cannot show. For the
 code layout see [STRUCTURE.md](STRUCTURE.md); for the cryptographic reasoning,
@@ -39,12 +39,12 @@ it) puts every `ok:`, `info:` and `skipped:` line in the log.
 
 | Test | Source | What it proves |
 |---|---|---|
-| `primitives` | [test_primitives.cpp](test/test_primitives.cpp) | Known answers of every algorithm (RFC 7693, FIPS 180-4, RFC 4231, RFC 9106 and the reference implementation's vectors, FIPS 46, FIPS 197 with SP 800-38A, and CRC-32); every S-box circuit on all its inputs (DES against the FIPS 46 tables, AES and its inverse against the S-box computed from its definition); the portable AES code against the AES instructions of the CPU on random keys and blocks, where the build and the CPU have them; the properties of the cipher of each format (equal blocks, every key, salt and tweak, diffusion both ways, identical layer keys). For format 5.3.0: known answers of the keys, one core block, the tweak, three blocks in CBC and the quarter shuffle, which come from an independent implementation (section 2); the quarter shuffle against its definition; `pad64`; the container with a key file and with a phrase; that a changed bit of the key file or of the salt changes every derived key; what the destructors of `Aes128`, `SillyAesCipher` and `KeyMaterial530` leave. For both formats together: the table of the formats and the magics, `seal` writing the format it is told and `unseal` reading it from the magic, error 13 with nothing decrypted for a crossed, damaged or cut container, for KDF bytes out of range and for KDF bytes that encryption does not write (a table of 1 MiB), and the e-mail text of both. Then the KDF bounds and the two sets of KDF bytes that a file may carry, errors as exceptions, the key file parser, buffer growth, memory locking, `scrub_stack`, `decode_text` and the phrase canonical form (also the hash of the Unicode tables), the normaliser of the program against the plain one of the tests ([text_reference.cpp](test/text_reference.cpp)), every Hangul syllable, the sort of the normaliser and the bounds of its layout, the UTF-8 of UTF-16 code units, the longest phrase and the longest line, `available_memory`, and, last, `harden_process` read back from the operating system |
-| `e2e` | [test_e2e.cpp](test/test_e2e.cpp) | The real binary, on every system the same way: golden files of both formats ([test/format-5.2.0/](test/format-5.2.0/) with `hello.sdes`, and [test/format-5.3.0/](test/format-5.3.0/)), round trips in both formats with sizes around the block of each, phrase mode, the words and variables that choose the phrase KDF and the format (what is written when nothing asks, what goes before what, which combinations are an error, the usage text), weak DES keys, `phrase` together with `key=`, a file whose KDF bytes are not those that encryption writes, and for each format wrong keys, a wrong phrase, tampering, repeated blocks and files of another version; key files and e-mail text in other encodings, phrases piped and typed another way, refused phrases, bytes that are not translated, file names outside ASCII, the same file under other spellings, the warning about a key file that other users can read (modes 0644 and 0640 in both formats, and none for 0600; skipped on Windows, which has no file modes), the output through a temporary file (links, a failed run, a run that a signal ends while it writes, and one that is killed at the moment it starts to write) and into a FIFO (the user's own, and one of another user), a phrase typed into a terminal, PowerShell and `cmd` (Windows), the ASCII-and-LF rule for the sources, and the memory residue scan |
+| `primitives` | [test_primitives.cpp](test/test_primitives.cpp) | Known answers of every algorithm (RFC 7693, FIPS 180-4, RFC 4231, RFC 9106 and the reference implementation's vectors, FIPS 46, FIPS 197 with SP 800-38A, and CRC-32); every S-box circuit on all its inputs (DES against the FIPS 46 tables, AES and its inverse against the S-box computed from its definition); the portable AES code against the AES instructions of the CPU on random keys and blocks, and the portable SHA-512 against the SHA-512 instructions on 10,000 random states with 1 to 8 random blocks, where the build and the CPU have them (with `SILLYDES_EXPECT_SHA512=1` it fails when the program does not use the latter); SHA-512 of the messages of 0 to 256 bytes, so that the padding is checked at every fill of the last block, against Python's `hashlib`; in both formats CBC with the tweaks computed ahead by 0 to 7 threads against a plain CBC, and the number of threads for a file; the properties of the cipher of each format (equal blocks, every key, salt and tweak, diffusion both ways, identical layer keys). For format 5.3.0: known answers of the keys, one core block, the tweak, three blocks in CBC and the quarter shuffle, which come from an independent implementation (section 2); the quarter shuffle against its definition; `pad64`; the container with a key file and with a phrase; that a changed bit of the key file or of the salt changes every derived key; what the destructors of `Aes128`, `SillyAesCipher` and `KeyMaterial530` leave. For both formats together: the table of the formats and the magics, `seal` writing the format it is told and `unseal` reading it from the magic, error 13 with nothing decrypted for a crossed, damaged or cut container, for KDF bytes out of range and for KDF bytes that encryption does not write (a table of 1 MiB), and the e-mail text of both. Then the KDF bounds and the two sets of KDF bytes that a file may carry, errors as exceptions, the key file parser, buffer growth, memory locking, `scrub_stack`, `decode_text` and the phrase canonical form (also the hash of the Unicode tables), the normaliser of the program against the plain one of the tests ([text_reference.cpp](test/text_reference.cpp)), every Hangul syllable, the sort of the normaliser and the bounds of its layout, the UTF-8 of UTF-16 code units, the longest phrase and the longest line, `available_memory`, and, last, `harden_process` read back from the operating system |
+| `e2e` | [test_e2e.cpp](test/test_e2e.cpp) | The real binary, on every system the same way: golden files of both formats ([test/format-5.2.0/](test/format-5.2.0/) with `hello.sdes`, and [test/format-5.3.0/](test/format-5.3.0/)), round trips in both formats with sizes around the block of each and of 300000 bytes and 1 MiB and 17 bytes, whose tweaks threads compute ahead, phrase mode, the words and variables that choose the phrase KDF and the format (what is written when nothing asks, what goes before what, which combinations are an error, the usage text), weak DES keys, `phrase` together with `key=`, a file whose KDF bytes are not those that encryption writes, and for each format wrong keys, a wrong phrase, tampering, repeated blocks and files of another version; key files and e-mail text in other encodings, phrases piped and typed another way, refused phrases, bytes that are not translated, file names outside ASCII, the same file under other spellings, the warning about a key file that other users can read (modes 0644 and 0640 in both formats, and none for 0600; skipped on Windows, which has no file modes), the output through a temporary file (links, a failed run, a run that a signal ends while it writes, and one that is killed at the moment it starts to write) and into a FIFO (the user's own, and one of another user), a phrase typed into a terminal, PowerShell and `cmd` (Windows), the ASCII-and-LF rule for the sources, and the memory residue scan |
 | `hardening` | [check_hardening.cmake](cmake/check_hardening.cmake) | The finished binary carries its build hardening: ELF (PIE, non-executable stack, RELRO, BIND_NOW, stack protector, IBT and SHSTK, or `bti` and `paciasp` in the code with the BTI marker exactly when a probe program of the same toolchain gets it), PE (ASLR, high-entropy ASLR, DEP, control flow guard with MSVC), Mach-O (every slice PIE with stack protector, valid signature with the hardened runtime flag and without `get-task-allow`, the architectures asked for) |
-| `ct_valgrind`, `ct_valgrind_detects_a_leak` | [ct_valgrind.cpp](test/ct_valgrind.cpp) | Linux, needs `valgrind`: with secrets marked uninitialised, no branch and no memory address depends on them in DES, AES-128 (key schedule and layer, both directions), SHA-512, HMAC, BLAKE2b, the MAC compare, `hex_digit`, `has_weak_key`, and in both formats key derivation from a key file and from a phrase through Argon2i, the cipher in CBC mode, padding, what `unseal` does, and `seal`; nor on the phrase in its canonical form (`phrase_scan`: the UTF-8 check, the normalisation, the count of its characters) and in the UTF-8 of a line of a Windows console (`utf16_to_utf8`); a deliberate leak must be caught (section 5) |
-| `ct_branches` | [ct_branches.sh](tools/ct_branches.sh) | Linux: the conditional branches per function of the binary, as a report (DES, `Aes128` and the code for the AES instructions, the hashes, the cipher classes of both formats, `quarter_shuffle`, the padding, the key derivation, the phrase normaliser); `hex_digit` must have none, and no function of the phrase normaliser may hold a division instruction |
-| `ct_timing` | [ct_timing.cpp](test/ct_timing.cpp) | Option `-DSILLYDES_TIMING_TESTS=ON`: a dudect-style Welch t-test of the same primitives (AES-128 with the portable code and with the AES instructions), of one core block and the key derivation of format 5.3.0, of the canonical form of a phrase (a line of ASCII against one of other scripts and against the one that grows the most) and the UTF-8 of a console line, and of `unseal` with a wrong tag in both formats; a deliberate early-exit compare must be detected |
+| `ct_valgrind`, `ct_valgrind_detects_a_leak` | [ct_valgrind.cpp](test/ct_valgrind.cpp) | Linux, needs `valgrind`: with secrets marked uninitialised, no branch and no memory address depends on them in DES, AES-128 (key schedule and layer, both directions), SHA-512 (the portable code, and the instructions where Valgrind presents them), HMAC, BLAKE2b, the MAC compare, `hex_digit`, `has_weak_key`, and in both formats key derivation from a key file and from a phrase through Argon2i, the cipher in CBC mode, also with two threads that compute the tweaks ahead, padding, what `unseal` does, and `seal`; nor on the phrase in its canonical form (`phrase_scan`: the UTF-8 check, the normalisation, the count of its characters) and in the UTF-8 of a line of a Windows console (`utf16_to_utf8`); a deliberate leak must be caught (section 5) |
+| `ct_branches` | [ct_branches.sh](tools/ct_branches.sh) | Linux: the conditional branches per function of the binary, as a report (DES, `Aes128` and the code for the AES instructions, the hashes and the code for the SHA-512 instructions, the cipher classes of both formats with their ring of tweaks, `quarter_shuffle`, the padding, the key derivation, the phrase normaliser); `hex_digit` must have none, no function of the phrase normaliser may hold a division instruction, and the SHA-512 instructions may stand in the code made for them only |
+| `ct_timing` | [ct_timing.cpp](test/ct_timing.cpp) | Option `-DSILLYDES_TIMING_TESTS=ON`: a dudect-style Welch t-test of the same primitives (AES-128 and the compression of SHA-512 with the portable code and with the instructions of the CPU), of one core block and the key derivation of format 5.3.0, of the canonical form of a phrase (a line of ASCII against one of other scripts and against the one that grows the most) and the UTF-8 of a console line, and of `unseal` with a wrong tag in both formats; a deliberate early-exit compare must be detected |
 | `unicode_check` | [unicode_conformance.cpp](test/unicode_conformance.cpp) | Option `-DSILLYDES_REGENERATE_UNICODE=<dir>` after `tools/fetch_ucd.sh <dir>`: the committed tables are what the generator makes of the data files, and the complete `NormalizationTest.txt` passes through the program's own normaliser, with every result equal to that of the plain normaliser of the tests, for the file, for every code point and for 20000 random strings and 20000 random lines (about three minutes on a desktop PC, seven to nine on a runner) |
 | `fuzz_parsers`, `fuzz_parsers_detects_a_fault` | [fuzz_parsers.cpp](test/fuzz_parsers.cpp) | Option `-DSILLYDES_FUZZ=ON`, Clang on Linux: libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer runs for 60 seconds over the code that reads what others made: `low2high`, `unseal` and `canonical_phrase` on random bytes, and in each format the round trips through `high2low` and `low2high` and through `seal` and `unseal`, which must give the data back (and the e-mail text its format). It starts from `hello.sdes`, the files of `test/format-5.2.0/` and `test/format-5.3.0/`, a phrase and a short text for each round trip and format, and keeps the inputs that reach new code in the build directory for the next run. The control, the same with a read one byte past the data, must be found |
 | `analysis_check` | [core_structure.cpp](tools/core_structure.cpp), [core_model.cpp](tools/core_model.cpp), [core_scale.cpp](tools/core_scale.cpp), [aes_structure.cpp](tools/aes_structure.cpp) | Option `-DSILLYDES_ANALYSIS_TOOLS=ON` (target `check_analysis`): the measurements on the bare cores of both formats. They test the analysis, not the program. Format 5.2.0, behind ANALYSIS-5.2.0.md sections 6.2 and 12.4: `core_structure` follows two texts through the real DES layers and must see the two halves of a word on separate branches up to the input of layer 6, with a pair that must not show it as control; it must also see that two texts which agree in the words p and p ^ 2 at the input of layer 6 agree in exactly those two ciphertext words; and its walk must equal `encrypt_block`. `core_model` enumerates a whole structure in a model with 16-bit words and must find the predicted rates of equal words and of pairs of texts that agree in two ciphertext words, with random texts as control; it tries every guess of a small keyed first layer, and repeats the guesses with a part of the layer cipher's table known and more texts. `core_scale` counts the pairs that agree in two ciphertext words with 24-bit and 32-bit words and must find the same law. Format 5.3.0, behind ANALYSIS.md section 6.2: `aes_structure` follows texts through the seven layers with the project's `Aes128`, its own copy of the quarter shuffle and its own whitening, on 400 random instances for each fact. A pair made with the key of layer 0 and one word of the first whitening block, whose outputs of layer 0 differ in one piece, must differ at the input of layers 0 to 6 in 1 1 4 4 4 4 4 words and 4 1 4 16 16 16 16 pieces; two texts whose outputs of layer 5 agree in piece p of word v ^ p for every p, and nowhere else, must agree in the ciphertext word v only; two words of a layer with equal AES inputs must have equal outputs. Each has a control that must not show it, the walk must equal `encrypt_block`, and `decrypt_block` must give the plaintext back. About twenty seconds and about 300 MB of memory, nearly all for the tools of format 5.2.0 (`aes_structure` takes a tenth of a second); the figures are the same on every system |
@@ -62,9 +62,12 @@ must be one that the table of expected skips below names for that build.
 (`build/check/<build>.log`); its exit code is 0 only if every build passed. The compile jobs are shared out
 over the threads of the machine (`--jobs`). A run of `e2e`, of the QEMU builds and of the interop derives keys
 from phrases, 2 GiB of Argon2 each, so such a test run waits for a memory token: there are as many as the
-free memory holds at 2.5 GiB each (`--mem-gib`). The timing test runs last and alone. `--only ci,arm64`
+free memory holds at 2.5 GiB each (`--mem-gib`). The build `tsan` takes four, because ThreadSanitizer keeps a
+shadow of the memory that the program uses. The timing test runs last and alone. `--only ci,arm64`
 runs some builds, `--list` names them, `--no-timing` leaves the timing test out. Measured on the local
-machine (an Intel Core Ultra 7 265, 20 threads, 24 GiB free, program 5.3.6): the 21 builds in 555 s, whose own times add up to 3650 s; the `arm64-static` build under QEMU (534 s, its `e2e` the longest test) sets the time, and the timing test adds 21 s at the end. A build
+machine (an Intel Core Ultra 7 265, 20 threads, 22 GiB free, program 5.4.0): the 27 builds in 749 s, whose own times
+add up to 6789 s; the `arm64` build under QEMU (729 s, its `e2e` the longest test) sets the time, and the timing test
+adds 20 s at the end. A build
 directory that an older CMake run made with another generator is deleted once (`rm -rf build/<dir>`): the
 presets use Ninja.
 
@@ -72,19 +75,22 @@ presets use Ninja.
 |---|---|---|
 | `ci`, g++ | `cmake --preset ci && cmake --build --preset ci && ctest --preset ci`, and the target `sbom` | the whole suite, warnings are errors |
 | `clang`, clang++ | `cmake --preset ci -B build/clang -DCMAKE_CXX_COMPILER=clang++ && cmake --build build/clang && ctest --test-dir build/clang --output-on-failure -V` | the other compiler |
-| `portable` | `cmake --preset ci -B build/portable -DSILLYDES_HW_AES=OFF`, build, `ctest` | the build without the code for the AES instructions: the bitsliced AES runs the whole suite, end to end and under the residue scan |
+| `portable` | `cmake --preset ci -B build/portable -DSILLYDES_HW_AES=OFF -DSILLYDES_SHA512=OFF`, build, `ctest` | the build without the code for the AES and the SHA-512 instructions: the bitsliced AES and the portable SHA-512 run the whole suite, end to end and under the residue scan |
 | `static` | `cmake --preset ci -B build/static -DSILLYDES_STATIC=ON`, build, `ctest` | the program as it is released, a static PIE; the preloaded scan is left out |
+| `static-g++-14` | `cmake --preset ci -B build/static-g++-14 -DCMAKE_CXX_COMPILER=g++-14 -DSILLYDES_STATIC=ON`, build, `ctest` | the same with the compiler of the Linux release (Debian and Ubuntu: `g++-14`) |
 | `arm64` | `cmake --preset arm64 && cmake --build --preset arm64 && ctest --preset arm64`, and the target `sbom` | the arm64 build under QEMU user mode, with `ct_branches` reading the arm64 code with the objdump of the target |
 | `arm64-static` | `cmake --preset arm64 -B build/arm64-static -DSILLYDES_STATIC=ON`, build, `QEMU_LD_PREFIX=/usr/aarch64-linux-gnu ctest` | the arm64 release binary |
 | `s390x` | `cmake --preset s390x && cmake --build --preset s390x && ctest --preset s390x` (after `ci`) | big endian: `primitives`, and the files of both formats made by this build and by `ci` opened by both (the test `interop`) |
 | `mingw-x86_64` | `cmake --preset mingw-x86_64 && cmake --build --preset mingw-x86_64`, and the hardening check of `sillydes.exe` | the Windows code compiled and linked with warnings as errors; nothing runs |
 | `sanitize` | `cmake --preset ci -B build/sanitize -DSILLYDES_SANITIZE=ON`, build, `ctest` | AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the residue scan and the address-space limit; Valgrind does not run a sanitized binary, so `ct_valgrind` is not built |
+| `tsan` | `cmake --preset ci -B build/tsan -DSILLYDES_TSAN=ON`, build, `ctest` | ThreadSanitizer over the threads that compute tweaks ahead: the unit tests (0 to 7 threads) and the program in the whole `e2e`, without the residue scan and the address-space limit; `ct_valgrind` is not built |
 | `fuzz`, clang++ | `cmake --preset ci -B build/fuzz -DCMAKE_CXX_COMPILER=clang++ -DSILLYDES_FUZZ=ON -DSILLYDES_BUILD_TESTS=OFF`, build, `ctest -R fuzz_parsers` | `fuzz_parsers` and its control, a minute each; no workflow runs it |
 | `debug` | `cmake --preset debug && cmake --build --preset debug && ctest --preset debug` | the Debug build: no optimisation, warnings are errors, no `_FORTIFY_SOURCE` |
-| `ct-*` (six) | `for cxx in g++ clang++; do for o in 0 2 3; do d=build/ct-$cxx-O$o; cmake --preset ci -B $d -DCMAKE_CXX_COMPILER=$cxx -DSILLYDES_OPT_LEVEL=$o && cmake --build $d && ctest --test-dir $d -L constant-time --output-on-failure -V; done; done` | `ct_valgrind` and `ct_branches` with both compilers at `-O0`, `-O2` and `-O3` (section 5) |
+| `ct-*` (nine) | `for cxx in g++ g++-14 clang++; do for o in 0 2 3; do d=build/ct-$cxx-O$o; cmake --preset ci -B $d -DCMAKE_CXX_COMPILER=$cxx -DSILLYDES_OPT_LEVEL=$o && cmake --build $d && ctest --test-dir $d -L constant-time --output-on-failure -V; done; done` | `ct_valgrind` and `ct_branches` with the three compilers at `-O0`, `-O2` and `-O3` (section 5) |
 | `unicode` | `tools/fetch_ucd.sh build/ucd && cmake --preset ci -B build/unicode -DSILLYDES_REGENERATE_UNICODE=$PWD/build/ucd`, build, `ctest -R unicode_check` | `check_unicode`: needs the network once, for the files of unicode.org |
 | `analysis` | `cmake --preset ci -B build/analysis -DSILLYDES_ANALYSIS_TOOLS=ON`, build, `ctest -R analysis_check` | the measurements behind the analysis of both cores |
 | `interop` | the builds `ci` and `arm64` make their files in `build/interop`, and each opens all of them | section 6, x86-64 and arm64 |
+| `old-cpu` | the programs of `ci` and `arm64` on CPUs that QEMU presents without the SHA-512 instructions: Nehalem (which has no AES instructions either), Haswell and Cortex-A72 | each says that it uses the portable SHA-512, passes `primitives` and opens `hello.sdes` |
 | `timing` | `cmake --preset ci -B build/timing -DSILLYDES_TIMING_TESTS=ON -DSILLYDES_TIMING_SCALE=10`, build, `ctest -R ct_timing` | `ct_timing` at scale 10, last and alone, on an otherwise idle machine |
 
 Not in the list, by hand when the change touches them: the target `regenerate_sbox`
@@ -97,12 +103,13 @@ and is looked into before a commit:
 
 | Build | Expected `skipped:` lines and left-out tests |
 |---|---|
-| `ci`, `clang`, `debug`, `static`, native | the same file in another case, on a case-sensitive file system (the default on Linux), and a FIFO of another user when the account cannot give a file away; otherwise none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), or the CPU has no AES instructions. `static` leaves out the preloaded scan (the scan binary scans) |
-| `portable` | those of `ci`, and the comparison of the two AES implementations |
+| `ci`, `clang`, `debug`, `static`, `static-g++-14`, native | the same file in another case, on a case-sensitive file system (the default on Linux), and a FIFO of another user when the account cannot give a file away; otherwise none, unless the lock limit is below 1 MiB (memory locking tests), the kernel has no `memfd_secret` or refuses it (`secret_map`), the CPU has no AES instructions, or the build or the CPU has no SHA-512 instructions (the comparison of the two codes of SHA-512). `static` leaves out the preloaded scan (the scan binary scans) |
+| `portable` | those of `ci`, and the comparisons of the two AES implementations and of the two codes of SHA-512 |
 | `sanitize` | those of `ci`, the residue scan, error 7 with too little memory, the stack scrub test and the locking tests; `ct_valgrind` is not built |
+| `tsan` | those of `sanitize` |
 | `fuzz` | only `fuzz_parsers` and `fuzz_parsers_detects_a_fault` are built and run |
 | `arm64`, `arm64-static` under QEMU | those of `ci`, and error 7 with too little memory, `secret_map` and a kill while the output is written (QEMU has no seccomp filter); the preloaded scan, `ct_valgrind` and `ct_timing` are left out |
-| `s390x` under QEMU | `secret_map`, the comparison of the two AES implementations (the build has the portable AES only); only `primitives` and `interop` run |
+| `s390x` under QEMU | `secret_map`, the comparisons of the two AES implementations and of the two codes of SHA-512 (the build has the portable code only); only `primitives` and `interop` run |
 | `mingw-x86_64` | nothing runs: the Windows code is compiled and linked, and its hardening is read |
 
 CI ([build.yml](.github/workflows/build.yml), [constant-time.yml](.github/workflows/constant-time.yml),
@@ -115,17 +122,18 @@ its last, `record`, records the code that passed (section 7). A macOS job runs o
 
 | Job | Where | Notes |
 |---|---|---|
-| `cmake` | ubuntu-24.04, g++ and clang++ | the SBOM target, the SBOM artifact, interop files |
+| `cmake` | ubuntu-24.04, g++-14 and clang++ | the SBOM target, the SBOM artifact, interop files |
 | `linux-arm64` | ubuntu-24.04-arm | the whole suite natively, residue scan included |
-| `portable-aes` | ubuntu-24.04 | `-DSILLYDES_HW_AES=OFF`: the build without the code for the AES instructions of the CPU. Every runner has those instructions, so this job is where the portable bitsliced AES runs the whole suite on a runner, end to end and under the residue scan |
-| `linux-static` | ubuntu-22.04, ubuntu-22.04-arm | `-DSILLYDES_STATIC=ON` on the images of the release: the program as it is released, a static PIE; the whole suite on it, except the preloaded scan (it needs the dynamic loader; the scan binary does the same search). The test programs stay dynamic |
+| `portable-aes` | ubuntu-24.04 | `-DSILLYDES_HW_AES=OFF -DSILLYDES_SHA512=OFF`: the build without the code for the AES and the SHA-512 instructions of the CPU. Every runner has AES instructions, so this job is where the portable bitsliced AES runs the whole suite on a runner, end to end and under the residue scan |
+| `linux-static` | ubuntu-24.04, ubuntu-24.04-arm | `-DSILLYDES_STATIC=ON` with `g++-14`, on the images of the release: the program as it is released, a static PIE; the whole suite on it, except the preloaded scan (it needs the dynamic loader; the scan binary does the same search). The test programs stay dynamic |
 | `sanitize` | ubuntu-24.04 | AddressSanitizer and UndefinedBehaviorSanitizer over the whole `e2e`, without the preload scan and the address-space limit (on macOS: `sanitize-macos` of `constant-time`) |
+| `tsan` | ubuntu-24.04 | ThreadSanitizer over the unit tests and the whole `e2e`, as the local build `tsan`; it sets `vm.mmap_rnd_bits` to 28, which ThreadSanitizer needs there |
 | `big-endian` | ubuntu-24.04 | the preset `s390x`, run under QEMU user mode: the unit tests, and files made there and on x86-64 open on the other |
 | `macos` | macos-26 (arm64), macos-15-intel; the preset `universal` | the universal binary of the release runs its own slice on each runner, so both slices are tested natively |
 | `windows-msvc` | windows-2025-vs2026, windows-11-arm | `/W4 /WX`, static runtime |
 | `windows-mingw` | windows-2025-vs2026, MSYS2 UCRT64 | static; MINGW64 is deprecated by MSYS2 |
 | `interop` | all seven builds (five without macOS) | section 6, files of both formats |
-| `constant-time` (workflow) | on a push of a branch that changes its code (section 5 has the paths), by hand (no schedule at present) | 21 jobs: the gate, `valgrind` on x86-64 and arm64, g++ and clang++, `-O0`, `-O2`, `-O3`; `timing` on Linux x86-64 and arm64, macOS arm64 and Intel, and Windows x64 and arm64 at scale 10; `sanitize-macos` on macos-26; the record (18 without macOS) |
+| `constant-time` (workflow) | on a push of a branch that changes its code (section 5 has the paths), by hand (no schedule at present) | 22 jobs: the gate, `valgrind` on x86-64 and arm64, g++-14 and clang++, `-O0`, `-O2`, `-O3`, and once on ubuntu-26.04-arm, whose Valgrind knows the SHA-512 instructions of arm64; `timing` on Linux x86-64 and arm64, macOS arm64 and Intel, and Windows x64 and arm64 at scale 10; `sanitize-macos` on macos-26; the record (19 without macOS) |
 | `unicode` (workflow) | on a push of a branch that changes the tables and what they depend on | downloads the data from unicode.org, checks it against stored SHA-256 sums; a separate workflow so that an outage of unicode.org cannot turn `build` red |
 | `book` (workflow) | ubuntu-24.04; on a push of a branch that changes a document, `doc/`, `src/version.h` or the licences, by hand | the check that the book is in step with the documents and its build, the PDF as the artifact `book`; nothing when `CI_BOOK` is `false` (section 7) |
 | `release` (workflow) | on a version tag; by hand it is a dry run | five targets (four without macOS), each with the whole suite, and the interop between them; only for code that `build` passed; the book, new or that of an earlier release (`CI_BOOK`); see the make-release skill |
@@ -231,6 +239,7 @@ scanner takes at most 16 marks):
 | Four ASCII characters of that phrase as the normalisation holds them: in the slots of their bytes and as cells of bytes | the same three runs | 5.2.0 |
 | Two of them as cells of the first sort and of the composition; two characters of four bytes in their slots | the same three runs | 5.2.0 |
 | The Japanese part of the non-ASCII phrase as UTF-8 and its first two characters in the slots of their first bytes; the plaintext | encryption with the phrase typed another way, decryption | 5.3.0 |
+| For a file of 1 MiB, whose tweaks threads compute ahead: the first key of the key file and the plaintext; for decryption also the first and the last 32 bytes of the tweaks of blocks 0 and 1, of a block in the middle and of the last block | encryption and decryption with the key file | both |
 
 A key file or a phrase is known before the program runs. What format 5.3.0 makes of it for one file is
 not, because the salt is in every key. Those marks are therefore made for decryption. The test reads the
@@ -382,9 +391,17 @@ results in ANALYSIS-COMMON.md section 8. Things to know:
   `derive_keys_530` of a zero or a random key file; and `unseal` of a container whose tag is wrong in
   the first or in the last byte, in both formats. Valgrind does not see what the CPU does inside an AES
   instruction; this test is what runs them.
+- **The SHA-512 instructions.** `ct_valgrind` runs the compression with a secret state and secret blocks on the
+  portable code, and on the instructions where the CPU that Valgrind presents has them; an `info:` line says which.
+  That is the case on arm64 with Valgrind 3.26 or later (the job on `ubuntu-26.04-arm`), and never on x86-64, where
+  the report of `ct_branches` and `ct_timing` on a CPU with the instructions are the checks. `ct_branches` also fails
+  when one of the instructions stands outside the functions whose name has `sha512_` in it, where a CPU without them
+  would come to it, and when a build that has the code holds none.
+- **The threads in `ct_valgrind`.** In both formats two threads compute the tweaks of more than three chunks of secret
+  plaintext ahead, when it is encrypted and when it is decrypted.
 - The branch report cannot tell a loop over a public length from a branch on a secret, so only
   `hex_digit` is enforced. Read the report when a compiler changes. [ct_branches.sh](tools/ct_branches.sh)
-  lists the functions whose names hold `Des`, `Aes128`, `aes_hw`, `Sha512`, `Hmac512`, `Blake2b`,
+  lists the functions whose names hold `Des`, `Aes128`, `aes_hw`, `Sha512`, `sha512_`, `Hmac512`, `TweakRing`, `tweaked_cbc`, `tweaks_of`, `crypt_run`, `tweak_workers`, `Blake2b`,
   `blake2b_long`, `ct_equal`, `hex_digit`, `has_weak_key`, `SillyDesCipher`, `SillyAesCipher`,
   `quarter_shuffle`, `pad256`, `pad64`, `derive_keys` or `length_mask`, and the functions of the phrase
   normaliser; a function with secrets that is added under another name has to be added to that list.
@@ -396,14 +413,14 @@ results in ANALYSIS-COMMON.md section 8. Things to know:
   Intel, and Windows x64 and arm64, the tests of AES-128 and of format 5.3.0 among them, and those of
   the canonical form of a phrase and of the UTF-8 of a console line below 3.1.
 - The [constant-time](.github/workflows/constant-time.yml) workflow starts on a push of a branch
-  that changes `src/des*`, `src/aes*`, `src/sha512.*`, `src/blake2b.*`, `src/kdf.*`, `src/common.*`,
+  that changes `src/des*`, `src/aes*`, `src/sha512*`, `src/tweak_ring.*`, `src/platform*`, `src/blake2b.*`, `src/kdf.*`, `src/common.*`,
   `src/keys.*`, `src/container.*`, `src/sillyaes_cipher.*`, `src/sillydes_cipher.*`, `src/text.*`,
   `src/unicode_tables.h`, `test/ct_*`, `tools/ct_branches.sh`, `CMakeLists.txt`, `CMakePresets.json`,
   `cmake/**` or the workflow itself, and skips its jobs for code that passed it before (section 7). A
-  change to another file that handles secrets (a platform file) does not start it: run it by hand
+  change to another file that handles secrets does not start it: run it by hand
   (`gh workflow run constant-time.yml --ref <branch>`; an AI assistant names it in the brief of the
   runner monitor, section 7), and add a new source file with secrets to the path list of the workflow.
-  The same checks run locally first (`tools/check_local.sh`: the six `ct-*` builds and the timing test,
+  The same checks run locally first (`tools/check_local.sh`: the nine `ct-*` builds and the timing test,
   section 1). Besides the Valgrind and timing jobs it runs the sanitizer build on `macos-26`
   (`sanitize-macos`), which needs a Mac and so runs only when this code changes.
 - Valgrind does not run on current macOS, and Windows has only the timing test. BlaMka's 32x32 to 64
@@ -423,12 +440,13 @@ MinGW and arm64), so all 7 x 7 combinations are opened (5 x 5 without macOS). Th
 the same with its five binaries, the universal macOS binary on both Macs. Locally,
 `tools/check_local.sh` does it for the builds `ci` and `arm64` (its build `interop`).
 
-Cases, ten for every build, so that files of both formats travel. Seven are made without a format word,
+Cases, twelve for every build, so that files of both formats travel. Eight are made without a format word,
 which is format 5.3.0: binary and armored, each with the key file `sample.key` (a Windows checkout turns
-it into CR LF: also a test), an ASCII phrase and the non-ASCII phrase, and armored with the same text
+it into CR LF: also a test), binary with the key file and a text of 1 MiB and 17 bytes, whose tweaks threads
+compute ahead where the machine has more than one CPU, an ASCII phrase and the non-ASCII phrase, and armored with the same text
 typed another way (BOM, decomposed accents, no-break space, full-width and half-width forms; it must open
-with the NFC form). Three are made with the word `des`, which is format 5.2.0: binary and armored with the
-key file, and armored with the non-ASCII phrase. The check insists on the format of every file before it
+with the NFC form). Four are made with the word `des`, which is format 5.2.0: binary and armored with the
+key file, binary with the text of 1 MiB, and armored with the non-ASCII phrase. The check insists on the format of every file before it
 opens it: a binary file must begin with the magic of its case and an armored one must hold the BEGIN line
 of its case, so a build that writes another format than it is asked for fails here. The phrase files are
 made with `argon2id`, which takes a quarter of the time, except the binary file with the ASCII phrase,
@@ -441,9 +459,9 @@ search path.
 
 Big endian: the preset `s390x` (locally, and in the job `big-endian` of `build`) runs the unit tests (all
 known answers of both formats, the table hash, the normaliser) and its test `interop`
-([cmake/interop_test.cmake](cmake/interop_test.cmake)) opens the ten files made on s390x with the x86-64
-build `ci` and the other way round. The program has no code for AES instructions on that CPU, so format
-5.3.0 runs there on the portable AES. `test_e2e` is not run there, because QEMU does not limit the address
+([cmake/interop_test.cmake](cmake/interop_test.cmake)) opens the twelve files made on s390x with the x86-64
+build `ci` and the other way round. The program has no code for AES or SHA-512 instructions on that CPU, so it runs there on
+the portable code. `test_e2e` is not run there, because QEMU does not limit the address
 space of a child and the residue scan reads little-endian marks. The preset `arm64` runs the whole suite
 under QEMU in the same way (section 1 has the skips).
 
@@ -499,15 +517,14 @@ Facts about the runners:
   for each attempt: `gh run view` shows a stale attempt right after a rerun.
 - **Runner labels.** Every label is pinned, never `*-latest` for a build: `ubuntu-24.04`, `ubuntu-24.04-arm`,
   `macos-26` (arm64), `macos-15-intel`, `windows-2025-vs2026` and `windows-11-arm` for `build.yml` and
-  `constant-time.yml`, `ubuntu-24.04` for `unicode.yml` and the book; `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
-  release builds (the glibc that the static binaries carry) and the same static builds in `build.yml`, with
-  the same two macOS and two Windows labels; `ubuntu-latest` for the jobs that build nothing (the gates,
+  `constant-time.yml`, `ubuntu-24.04` for `unicode.yml` and the book, and the same six labels for the release
+  builds, whose static Linux binaries carry the glibc of Ubuntu 24.04; `ubuntu-26.04-arm` for the one job of
+  `constant-time.yml` whose Valgrind knows the SHA-512 instructions of arm64; `ubuntu-latest` for the jobs that build nothing (the gates,
   the records and the jobs of `release.yml` that only check, attest or publish). The Windows and macOS
   labels were pinned to the image that the floating label pointed to (`windows-latest` was
-  `windows-2025-vs2026`, `macos-latest` was `macos-26`, an arm64 image). The compiler of Ubuntu 22.04, GCC 11,
-  is older than that of the other jobs, so code that depends on the compiler (the flag for the AES
-  instructions on arm64, STRUCTURE.md section 11.3) shows its first result in the job `linux-static` of
-  `build.yml`, with the commands of the release. The images are rebuilt weekly with newer tools inside the
+  `windows-2025-vs2026`, `macos-latest` was `macos-26`, an arm64 image). The Linux jobs name their
+  compiler: `g++-14`, which those images have next to their default GCC 13 and whose assembler knows the SHA-512
+  instructions of x86-64, and `clang++`. The release builds with `g++-14`. The images are rebuilt weekly with newer tools inside the
   same label; a push of code is what shows such a change, since there is no nightly run at present.
 - **Changing a runner label** (when `actions/runner-images` announces that a label moves or that an
   image is deprecated, which its Announcement issues and releases say ahead of time, and when
@@ -529,8 +546,8 @@ Facts about the runners:
   it and rerun what did not run; when a run is completed and every job that did not succeed was
   cancelled without a step and with that annotation, rerun those jobs; at most twice for one run in
   all, and then report.
-- Public repositories have free runners; the `build` workflow has 22 jobs with macOS (four of them on
-  macOS runners: the two universal builds and their two interop runners) and 18 without; the whole matrix
+- Public repositories have free runners; the `build` workflow has 23 jobs with macOS (four of them on
+  macOS runners: the two universal builds and their two interop runners) and 19 without; the whole matrix
   took about twenty minutes (17 and 23 minutes in two runs of the matrix with seven macOS jobs). The macOS arm64 jobs wait for one another when the pool is short, and the macOS
   Intel runner is the slowest in the interop step. The runners are free; the turns of a model that
   watches them are not, which is why the watching is the monitor's.
@@ -540,7 +557,7 @@ Facts about the runners:
   there, on `libc6-dbg`, before anything was built. `constant-time` runs `sudo apt-get update` first,
   as the job `big-endian` of `build` does for its cross compiler.
 - A run that a push starts can appear minutes after the push (five and a half minutes on 2026-12-02).
-  A run started by hand in that time is a second run of the 22 jobs, four of them on macOS, in the
+  A run started by hand in that time is a second run of the 23 jobs, four of them on macOS, in the
   same queue: one run for one workflow and one commit. A newer push of a branch cancels the run of the
   one before (`concurrency`); every run of `main` runs to its end.
 - Measured on the runners: `available_memory()` 13 to 14 GiB (Windows, Linux arm64), 3.0 GiB (macOS arm64),
@@ -553,7 +570,9 @@ Facts about the runners:
 - The `primitives` test logs which AES code the program uses on the machine and what one pass of a layer
   over data in memory does there. In the same run the AES instructions were in use on all seven systems,
   at 5.2 to 9.8 GB/s, with the portable code at 95 to 155 MB/s next to them; the job `portable-aes` ran
-  the portable code, at 178 MB/s.
+  the portable code, at 178 MB/s. It also logs how fast the compression of SHA-512 is with the portable code and with
+  the SHA-512 instructions and which of them the program uses (on the local machine 627 and 5530 MB/s), and how many
+  CPUs the process may use with the number of threads that compute the tweaks of a file of 1 MiB ahead.
 
 ## 8. What the tests cannot show
 
@@ -587,10 +606,13 @@ Named in the release notes when it ships; none of it can be shown on a runner:
   branch, runs on Linux only, with gcc and clang. On Windows and macOS the timing test is the only
   check of that code, and the UTF-8 of a console line is Windows code that Valgrind sees in a Linux
   build of the same source;
+- the SHA-512 instructions of x86-64 on a system where no machine of the checks has them: the local machine runs them
+  under Linux, and the `info:` line of `primitives` says whether a runner does;
 - the choice of the portable AES on a CPU without the AES instructions: every runner has them, so
   `cpu_has_aes()` has answered no on no runner in a build that has the other code. The portable code itself
   is tested everywhere (the unit tests set a key for it by hand, and the job `portable-aes` builds without
-  the other); what is not shown is the answer of the CPU on such a machine;
+  the other); the build `old-cpu` shows the choice on a CPU
+  that QEMU presents (Nehalem), not on a real one;
 - the code for the AES instructions on a Windows arm64 CPU other than the one of the runner (Cobalt 100);
 - that the figures of the design study hold for the cipher. `check_design` derives the chain for two texts
   exactly when every word of every layer is an independent random permutation, and counts in models with

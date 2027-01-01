@@ -9,11 +9,11 @@ SillyDES has five workflows, on Linux, macOS and Windows runners of both archite
 
 | Workflow | Starts on | Jobs | Runners |
 |---|---|---|---|
-| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 22: gate, Linux gcc and clang, arm64, static (2, on Ubuntu 22.04 as in the release), portable AES, sanitizers, s390x under QEMU, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record; without macOS (`CI_MACOS`) 18, interop 5 x 5 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
-| [constant-time.yml](../../workflows/constant-time.yml) | a push of a branch that changes the code it checks; by hand | 21: gate, Valgrind (2 architectures x 2 compilers x 3 levels, Linux), timing (6), sanitizers on macOS arm64, record; without macOS 18 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [build.yml](../../workflows/build.yml) | a push of a branch that changes more than documents; by hand | 23: gate, Linux gcc and clang, arm64, static (2, as in the release), portable AES and SHA-512, sanitizers, ThreadSanitizer, s390x under QEMU, macOS universal (arm64 and Intel), Windows MSVC (x86-64, arm64), MinGW, interop (7 runners, 7 x 7 builds), record; without macOS (`CI_MACOS`) 19, interop 5 x 5 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [constant-time.yml](../../workflows/constant-time.yml) | a push of a branch that changes the code it checks; by hand | 22: gate, Valgrind (2 architectures x 2 compilers x 3 levels, Linux, and one job on Ubuntu 26.04 arm64), timing (6), sanitizers on macOS arm64, record; without macOS 19 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
 | [unicode.yml](../../workflows/unicode.yml) | a push of a branch that changes the text code or its tables; by hand | 1 | `ubuntu-24.04` |
 | [book.yml](../../workflows/book.yml) | a push of a branch that changes a document, `doc/`, `src/version.h` or the licences; by hand | 1: the check that the book is in step and its build, or nothing when `CI_BOOK` is `false` | `ubuntu-24.04` |
-| [release.yml](../../workflows/release.yml) | a tag `vX.Y.Z` (the release); by hand (a dry run that publishes nothing) | prepare, build (5), interop (6: the universal macOS binary on both Macs), book, attest (5), attest-book, publish; without macOS 4, 4 and 4 | `ubuntu-22.04`, `ubuntu-22.04-arm`, `ubuntu-24.04`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
+| [release.yml](../../workflows/release.yml) | a tag `vX.Y.Z` (the release); by hand (a dry run that publishes nothing) | prepare, build (5), interop (6: the universal macOS binary on both Macs), book, attest (5), attest-book, publish; without macOS 4, 4 and 4 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`, `macos-15-intel`, `windows-2025-vs2026`, `windows-11-arm` |
 
 What starts what:
 
@@ -106,8 +106,8 @@ GitHub Copilot reads and Claude Code imports through `CLAUDE.md`, has the same r
   (a fast-forward; refused when `main` has moved, and then the branch takes `main` in and runs again). The
   push of `main` then finds the record of the branch run and skips the jobs. Documents may go to `main`
   directly: they start nothing but `book.yml`, one Linux job.
-- One push for one batch. Every push of code costs the 22 jobs of `build.yml`, four of them on macOS and
-  six on Windows, and up to 21 more of `constant-time.yml`, three of them on macOS: the local check list
+- One push for one batch. Every push of code costs the 23 jobs of `build.yml`, four of them on macOS and
+  six on Windows, and up to 22 more of `constant-time.yml`, three of them on macOS: the local check list
   (`tools/check_local.sh`) passes first, and code, tests and documents go in the same push. A second push
   is for a failure the report shows, not for a tidy-up. A newer push of a branch cancels the run of the one
   before.
@@ -276,10 +276,10 @@ gh run download <id> --dir <directory outside the working tree>               # 
 ## Changes to the workflows
 
 - Actions are pinned to commit hashes, with the version in a comment.
-- The labels are pinned, never `*-latest` for a build: `ubuntu-22.04` and `ubuntu-22.04-arm` for the Linux
-  release builds and the same builds in `build.yml` (the static binaries carry the glibc of Ubuntu 22.04),
-  `ubuntu-24.04` and `ubuntu-24.04-arm` for the other Linux jobs of `build.yml`, `constant-time.yml` and
-  `unicode.yml`, `ubuntu-24.04` for the book (`book.yml` and the job book of `release.yml`), `macos-26`
+- The labels are pinned, never `*-latest` for a build: `ubuntu-24.04` and `ubuntu-24.04-arm` for
+  the Linux jobs of `build.yml`, `constant-time.yml`, `unicode.yml` and the release, with `g++-14` and `clang++`
+  (the static binaries carry the glibc of Ubuntu 24.04), `ubuntu-26.04-arm` for the Valgrind job that knows the
+  SHA-512 instructions of arm64, `ubuntu-24.04` for the book (`book.yml` and the job book of `release.yml`), `macos-26`
   (arm64) and `macos-15-intel` for macOS (never `macos-latest`),
   `windows-2025-vs2026` and `windows-11-arm` for Windows, `ubuntu-latest` for the jobs that build nothing
   (gate, record, and those of `release.yml` that only attest or publish). They change on purpose by the
@@ -330,6 +330,11 @@ gh run download <id> --dir <directory outside the working tree>               # 
   the one file (STRUCTURE.md section 11.3). Read the jobs `portable-aes`, `windows-msvc` (arm64), `macos`
   (`universal` builds both files) and `big-endian` (no AES instructions: the portable code on a
   big-endian CPU), and the `constant-time` workflow, which starts on `src/aes*`.
+- **`src/sha512*`, `cpu_has_sha512()`, the SHA-512 part of `CMakeLists.txt`:** the rules of the AES code, with the
+  builds `old-cpu` and `portable`; the job `macos` on `macos-26` sets `SILLYDES_EXPECT_SHA512=1`.
+- **`src/tweak_ring.*`, `start_thread` and what it calls:** the bytes of a file must not depend on the number of
+  threads (`primitives` compares 0 to 7), the ring must go on with any number of them, and every stack is wiped by
+  its thread. Read the builds `tsan` and `ct-*` and the residue scan of 1 MiB (STRUCTURE.md section 5.3).
 - **`platform_*.cpp`:** no OS header and no stdio outside the platform layer; every hardening call best
   effort and silent; check STRUCTURE.md section 11.3 for the pitfalls of the system you touch.
 - **A new test:** follow TESTING.md section 2 (loud skip, a control, ASCII source, bytes from C++, XOR tamper,

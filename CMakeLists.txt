@@ -30,6 +30,9 @@ set(SILLYDES_CODESIGN_IDENTITY "-" CACHE STRING "macOS: the codesign identity; -
 option(SILLYDES_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC and Clang)" OFF)
 option(SILLYDES_FUZZ "Clang on Linux: add fuzz_parsers, which feeds random bytes to the code that reads the e-mail text and the container of both formats and the phrase for a minute (libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer)" OFF)
 option(SILLYDES_HW_AES "Build the AES code for the AES instructions of the CPU (AES-NI on x86-64, the ARMv8 Cryptography Extensions on arm64), which the program uses where the CPU has them; OFF builds the portable bitsliced AES only" ON)
+option(SILLYDES_SHA512 "Build the SHA-512 code with the SHA-512 instructions of x86-64 and arm64, which the program uses where the CPU can run it; OFF builds the portable SHA-512 only" ON)
+option(SILLYDES_SHA512_REQUIRED "Stop when the compiler cannot build the code with the SHA-512 instructions (the workflows); OFF builds the portable SHA-512 only then" OFF)
+option(SILLYDES_TSAN "Build with ThreadSanitizer (GCC and Clang on Linux; not together with SILLYDES_SANITIZE), for the threads that compute the tweaks ahead: the tests run the ciphers and the program with them" OFF)
 option(SILLYDES_REGENERATE_SBOX "Add the target regenerate_sbox, which rewrites src/des_sbox_ct.h" OFF)
 option(SILLYDES_ANALYSIS_TOOLS "Add the target check_analysis and the test analysis_check: the measurements behind the analysis of the bare core, for format 5.2.0 (tools/core_structure.cpp, tools/core_model.cpp, tools/core_scale.cpp; ANALYSIS-5.2.0.md sections 6.2 and 12.4) and for format 5.3.0 (tools/aes_structure.cpp; ANALYSIS.md section 6.2), the target check_design: the design study of format 5.3.0 (tools/mix_*.cpp; ANALYSIS.md sections 6.2, 6.7 and 12.4), and the target check_ladder: the figures of the first attempt at a formal proof for format 5.3.0 (tools/ladder_values.cpp, tools/ladder_tables.cpp; ANALYSIS.md section 5.9)" OFF)
 option(SILLYDES_GUESS_COST "Add the target guess_cost (tools/guess_cost.cpp): the time of one key guess against SillyDES in both formats and against AES-256, section 5.4 of ANALYSIS.md and of ANALYSIS-5.2.0.md. Needs x86-64 with AES-NI and the OpenSSL 3 development files of the system" OFF)
@@ -49,6 +52,7 @@ if(SILLYDES_BIG_ENDIAN_TEST)
     message(FATAL_ERROR "SILLYDES_BIG_ENDIAN_TEST needs SILLYDES_INTEROP_PEER, the build directory of a little-endian build")
   endif()
   set(SILLYDES_HW_AES OFF CACHE BOOL "" FORCE)
+  set(SILLYDES_SHA512 OFF CACHE BOOL "" FORCE)
 endif()
 
 # -O2 (not -O3), and no -DNDEBUG.
@@ -96,25 +100,29 @@ set(SILLYDES_CORE_SOURCES
   src/sha512.cpp
   src/sillyaes_cipher.cpp
   src/sillydes_cipher.cpp
-  src/text.cpp)
+  src/text.cpp
+  src/tweak_ring.cpp)
+
+# The architecture of the code for the instructions of the CPU is asked of the compiler, not of
+# CMAKE_SYSTEM_PROCESSOR, which names the machine of the build. A universal macOS build compiles every
+# file for both architectures.
+include(CheckCXXSourceCompiles)
+include(CheckCXXCompilerFlag)
+list(LENGTH CMAKE_OSX_ARCHITECTURES sillydes_osx_archs)
+if(APPLE AND sillydes_osx_archs GREATER 1)
+  set(SILLYDES_TARGET_X86_64 ON)
+  set(SILLYDES_TARGET_ARM64 ON)
+else()
+  check_cxx_source_compiles("#if !defined(__x86_64__) && !defined(_M_X64)\n#error not x86-64\n#endif\nint main() { return 0; }" SILLYDES_TARGET_X86_64)
+  check_cxx_source_compiles("#if !defined(__aarch64__) && !defined(_M_ARM64)\n#error not arm64\n#endif\nint main() { return 0; }" SILLYDES_TARGET_ARM64)
+endif()
 
 # AES with the instructions of the CPU: one file per architecture, and the compiler flag for those
 # instructions on that file only, so that no other code can come to hold one. Which of the two is used
-# is decided when the program runs (cpu_has_aes in the platform layer). The architecture is asked of
-# the compiler, not of CMAKE_SYSTEM_PROCESSOR, which names the machine of the build. A universal macOS
-# build compiles every file for both architectures, so it gets both files (each is empty for the
-# architecture that is not its own) and the x86-64 flag for the x86-64 half only.
+# is decided when the program runs (cpu_has_aes in the platform layer). A universal macOS build gets
+# both files (each is empty for the architecture that is not its own) and the x86-64 flag for the x86-64
+# half only.
 if(SILLYDES_HW_AES)
-  include(CheckCXXSourceCompiles)
-  include(CheckCXXCompilerFlag)
-  list(LENGTH CMAKE_OSX_ARCHITECTURES sillydes_osx_archs)
-  if(APPLE AND sillydes_osx_archs GREATER 1)
-    set(SILLYDES_TARGET_X86_64 ON)
-    set(SILLYDES_TARGET_ARM64 ON)
-  else()
-    check_cxx_source_compiles("#if !defined(__x86_64__) && !defined(_M_X64)\n#error not x86-64\n#endif\nint main() { return 0; }" SILLYDES_TARGET_X86_64)
-    check_cxx_source_compiles("#if !defined(__aarch64__) && !defined(_M_ARM64)\n#error not arm64\n#endif\nint main() { return 0; }" SILLYDES_TARGET_ARM64)
-  endif()
   if(SILLYDES_TARGET_X86_64)
     list(APPEND SILLYDES_CORE_SOURCES src/aes_x86.cpp)
     if(APPLE)
@@ -144,8 +152,75 @@ if(SILLYDES_HW_AES)
   endif()
 endif()
 
+# The SHA-512 instructions of x86-64 and arm64, by the same rules: one file per architecture, its flag on that
+# file only, and the choice made when the program runs (cpu_has_sha512 in the platform layer). GCC has the
+# intrinsics of x86-64 from version 14 and Clang from 17. A compiler without them builds the portable code
+# only, or nothing with SILLYDES_SHA512_REQUIRED, which the workflows set, so that a release cannot come to
+# lack them unseen. No Mac with an Intel CPU has the instructions, so a macOS build has the arm64 file only. A
+# MinGW build has the portable code only: GCC for Windows does not align the stack for 256-bit registers (GCC
+# bug 54412), and no CPU of the checks would show a crash in this code.
+set(SILLYDES_HAVE_SHA512 OFF)
+if(SILLYDES_SHA512)
+  function(sillydes_sha512_file file code)  # the flags follow
+    set(flags ${ARGN})
+    string(REPLACE ";" " " CMAKE_REQUIRED_FLAGS "${flags}")
+    set(var SILLYDES_HAVE_${file})
+    check_cxx_source_compiles("${code}" ${var})
+    if(${var})
+      set(SILLYDES_CORE_SOURCES ${SILLYDES_CORE_SOURCES} src/${file}.cpp PARENT_SCOPE)
+      set_source_files_properties(src/${file}.cpp PROPERTIES COMPILE_OPTIONS "${flags}")
+      string(TOUPPER "SILLYDES_${file}" definition)  # SILLYDES_SHA512_X86 or SILLYDES_SHA512_ARM
+      set_source_files_properties(src/sha512.cpp PROPERTIES COMPILE_DEFINITIONS ${definition})
+      set(SILLYDES_HAVE_SHA512 ON PARENT_SCOPE)
+    elseif(SILLYDES_SHA512_REQUIRED)
+      message(FATAL_ERROR "SILLYDES_SHA512_REQUIRED: this compiler cannot build src/${file}.cpp")
+    else()
+      message(STATUS "This compiler has no SHA-512 instructions: portable SHA-512 only")
+    endif()
+  endfunction()
+  if(SILLYDES_TARGET_X86_64 AND NOT APPLE AND NOT MINGW)
+    set(flags -mavx2 -msha512)
+    if(MSVC)
+      set(flags "")
+    endif()
+    sillydes_sha512_file(sha512_x86 "#include <immintrin.h>
+      int main() {
+        __m256i x = _mm256_setzero_si256();
+        x = _mm256_sha512rnds2_epi64(x, x, _mm_setzero_si128());
+        x = _mm256_sha512msg2_epi64(_mm256_sha512msg1_epi64(x, _mm_setzero_si128()), x);
+        return _mm_cvtsi128_si32(_mm256_castsi256_si128(x));
+      }" ${flags})
+  endif()
+  if(SILLYDES_TARGET_ARM64)
+    set(flags -march=armv8.2-a+sha3)  # the compilers have the SHA-512 instructions in the group sha3
+    if(MSVC)
+      set(flags "")
+    elseif(APPLE)
+      set(flags -Xarch_arm64 -march=armv8.2-a+sha3)
+    endif()
+    sillydes_sha512_file(sha512_arm "#if defined(__aarch64__) || defined(_M_ARM64)
+      #include <arm_neon.h>
+      int main() {
+        uint64x2_t x = vdupq_n_u64(0);
+        x = vsha512h2q_u64(vsha512hq_u64(x, x, x), x, x);
+        x = vsha512su1q_u64(vsha512su0q_u64(x, x), x, x);
+        return (int)vgetq_lane_u64(x, 0);
+      }
+      #else
+      int main() { return 0; }
+      #endif" ${flags})
+  endif()
+endif()
+
 add_library(sillydes_core STATIC ${SILLYDES_CORE_SOURCES})
 target_include_directories(sillydes_core PUBLIC src)
+# The threads that compute tweaks ahead (src/platform.h); Windows has its own.
+if(NOT WIN32)
+  set(THREADS_PREFER_PTHREAD_FLAG ON)
+  find_package(Threads REQUIRED)
+  set(SILLYDES_THREADS Threads::Threads)
+  target_link_libraries(sillydes_core PUBLIC ${SILLYDES_THREADS})
+endif()
 
 add_executable(sillydes src/main.cpp)
 target_link_libraries(sillydes PRIVATE sillydes_core)
@@ -338,6 +413,7 @@ if(SILLYDES_FUZZ)
   target_compile_definitions(fuzz_control PRIVATE SILLYDES_FUZZ_CONTROL)
   foreach(target fuzz_parsers fuzz_control)
     target_include_directories(${target} PRIVATE src)
+    target_link_libraries(${target} PRIVATE ${SILLYDES_THREADS})
     target_compile_options(${target} PRIVATE ${FUZZ_FLAGS} -fno-omit-frame-pointer -U_FORTIFY_SOURCE)
     target_link_options(${target} PRIVATE ${FUZZ_FLAGS})
   endforeach()
@@ -417,18 +493,19 @@ elseif(SILLYDES_BUILD_TESTS)
     target_compile_options(test_e2e PRIVATE /wd4456)
   endif()
   set(SILLYDES_E2E_ARGS $<TARGET_FILE:sillydes> ${CMAKE_CURRENT_SOURCE_DIR})
-  if(SILLYDES_SANITIZE OR CMAKE_CROSSCOMPILING)
+  if(SILLYDES_SANITIZE OR SILLYDES_TSAN OR CMAKE_CROSSCOMPILING)
     # The sanitizers reserve address space (a limit would stop them), and QEMU user mode, which runs
     # the programs of a cross build, does not hold its guest to the limit.
     list(APPEND SILLYDES_E2E_ARGS --no-address-limit)
   endif()
-  if(NOT SILLYDES_SANITIZE)
+  if(NOT SILLYDES_SANITIZE AND NOT SILLYDES_TSAN)
     # The residue scan (does a secret survive in the memory of the exited process?). The scan binary is
     # the program built so that exit_process searches the memory first (SILLYDES_RESIDUE_SCAN); it works
     # on every OS. The preload library does the same to the real binary and is Linux only. Both share
     # test/residue_core.cpp. A sanitizer brings its own allocator and shadow memory: no scan there.
     add_library(sillydes_core_scan STATIC ${SILLYDES_CORE_SOURCES})
     target_include_directories(sillydes_core_scan PUBLIC src)
+    target_link_libraries(sillydes_core_scan PUBLIC ${SILLYDES_THREADS})
     target_compile_definitions(sillydes_core_scan PUBLIC SILLYDES_RESIDUE_SCAN)
     add_executable(sillydes_scan src/main.cpp test/residue_core.cpp)
     target_link_libraries(sillydes_scan PRIVATE sillydes_core_scan)
@@ -457,7 +534,7 @@ elseif(SILLYDES_BUILD_TESTS)
   find_program(SILLYDES_VALGRIND valgrind)
   include(CheckIncludeFileCXX)
   check_include_file_cxx(valgrind/memcheck.h SILLYDES_HAVE_MEMCHECK_H)
-  if(SILLYDES_VALGRIND AND SILLYDES_HAVE_MEMCHECK_H AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT SILLYDES_SANITIZE)
+  if(SILLYDES_VALGRIND AND SILLYDES_HAVE_MEMCHECK_H AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT SILLYDES_SANITIZE AND NOT SILLYDES_TSAN)
     add_executable(ct_valgrind test/ct_valgrind.cpp)
     target_link_libraries(ct_valgrind PRIVATE sillydes_core)
     add_test(NAME ct_valgrind COMMAND ${SILLYDES_VALGRIND} --error-exitcode=99 --exit-on-first-error=no -q $<TARGET_FILE:ct_valgrind>)
@@ -477,7 +554,7 @@ elseif(SILLYDES_BUILD_TESTS)
   # The disassembly gate: conditional branches per function, enforced for the branch-free ones.
   if(SILLYDES_BASH AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME ct_branches COMMAND ${SILLYDES_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/tools/ct_branches.sh $<TARGET_FILE:sillydes>)
-    set_tests_properties(ct_branches PROPERTIES LABELS constant-time ENVIRONMENT "OBJDUMP=${CMAKE_OBJDUMP}")
+    set_tests_properties(ct_branches PROPERTIES LABELS constant-time ENVIRONMENT "OBJDUMP=${CMAKE_OBJDUMP};SHA512=${SILLYDES_HAVE_SHA512}")
   endif()
 
   if(SILLYDES_REGENERATE_UNICODE)
