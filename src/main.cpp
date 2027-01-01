@@ -42,7 +42,7 @@ void usage()
 {
   const std::string unasked = word_of(DEFAULT_FORMAT);
   write_message(MSG_OUT,
-    "SillyDES " PACKAGE_VERSION " Copyright (C) by Andy van Wezel 1993 - 1994, 2026\n\n"
+    "SillyDES " PACKAGE_VERSION " Copyright (C) by Andy van Wezel 1993 - 1994, 2026 - 2027\n\n"
     "Usage: sillydes act=e|d|em|dm in=infile out=outfile phrase|key=keyfile [aes|des]\n"
     "                [argon2i|argon2id] [requirelock] [allowweak]\n"
     " e            Encryption.\n"
